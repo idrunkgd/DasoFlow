@@ -1,0 +1,386 @@
+/**
+ * Opérations de modification d'un projet. Même implémentation côté client (mise à jour
+ * optimiste instantanée de toutes les vues) et côté serveur (validation et persistance).
+ */
+import { applyWorkEdit, findCycle, type DependencyType, type WorkState } from "@dasoflow/engine";
+import {
+  DEFAULT_TASK_FIELDS,
+  EMPTY_COMPUTED,
+  type AssignmentDTO,
+  type DependencyDTO,
+  type MindMapDTO,
+  type ProjectSnapshot,
+  type TaskDTO,
+  type TaskFields,
+} from "./model";
+import { toEngineTask } from "./schedule";
+
+export type Op =
+  | { op: "task.create"; task: { id: string; parentId: string | null; order: number; num?: number } & Partial<TaskFields> }
+  | { op: "task.update"; id: string; patch: Partial<TaskFields> }
+  | { op: "task.move"; id: string; parentId: string | null; order: number }
+  | { op: "task.delete"; id: string }
+  | { op: "task.restore"; tasks: TaskDTO[]; dependencies: DependencyDTO[]; assignments: AssignmentDTO[]; mindmap: MindMapDTO[] }
+  | { op: "task.work"; id: string; field: "duration" | "work"; value: number }
+  | { op: "dep.create"; dep: DependencyDTO }
+  | { op: "dep.update"; id: string; patch: Partial<Pick<DependencyDTO, "type" | "lagMin">> }
+  | { op: "dep.delete"; id: string }
+  | { op: "assign.set"; taskId: string; resourceId: string; units: number; id?: string }
+  | { op: "assign.remove"; taskId: string; resourceId: string }
+  | { op: "assign.restore"; taskId: string; durationMin: number; workMin: number; assignments: AssignmentDTO[] }
+  | { op: "mindmap.update"; taskId: string; patch: Partial<Omit<MindMapDTO, "taskId">> }
+  | { op: "label.set"; taskId: string; labelIds: string[] };
+
+export class OpError extends Error {
+  constructor(
+    message: string,
+    readonly code = "INVALID_OPERATION",
+  ) {
+    super(message);
+    this.name = "OpError";
+  }
+}
+
+const uuid = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+export const newId = uuid;
+
+function descendants(tasks: TaskDTO[], id: string): Set<string> {
+  const byParent = new Map<string | null, TaskDTO[]>();
+  for (const t of tasks) {
+    const l = byParent.get(t.parentId) ?? [];
+    l.push(t);
+    byParent.set(t.parentId, l);
+  }
+  const out = new Set<string>([id]);
+  const stack = [id];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const k of byParent.get(cur) ?? []) {
+      if (!out.has(k.id)) {
+        out.add(k.id);
+        stack.push(k.id);
+      }
+    }
+  }
+  return out;
+}
+
+export function subtree(snap: ProjectSnapshot, id: string): Set<string> {
+  return descendants(snap.tasks, id);
+}
+
+function workStateOf(snap: ProjectSnapshot, t: TaskDTO): WorkState {
+  return {
+    type: t.type,
+    effortDriven: t.effortDriven,
+    durationMin: t.durationMin,
+    workMin: t.workMin,
+    assignments: snap.assignments.filter((a) => a.taskId === t.id).map((a) => ({ resourceId: a.resourceId, units: a.units, workMin: a.workMin })),
+  };
+}
+
+function writeWorkState(snap: ProjectSnapshot, t: TaskDTO, s: WorkState, ids: Map<string, string>) {
+  t.durationMin = s.durationMin;
+  t.workMin = s.workMin;
+  const others = snap.assignments.filter((a) => a.taskId !== t.id);
+  const prev = new Map(snap.assignments.filter((a) => a.taskId === t.id).map((a) => [a.resourceId, a]));
+  snap.assignments = [
+    ...others,
+    ...s.assignments.map((a) => ({
+      id: prev.get(a.resourceId)?.id ?? ids.get(a.resourceId) ?? uuid(),
+      taskId: t.id,
+      resourceId: a.resourceId,
+      units: a.units,
+      workMin: a.workMin,
+      actualWorkMin: prev.get(a.resourceId)?.actualWorkMin ?? 0,
+    })),
+  ];
+}
+
+function sanitizePatch(patch: Partial<TaskFields>): Partial<TaskFields> {
+  const out: Partial<TaskFields> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (k in DEFAULT_TASK_FIELDS && v !== undefined) (out as Record<string, unknown>)[k] = v;
+  }
+  if (out.percentComplete !== undefined) out.percentComplete = Math.min(100, Math.max(0, Number(out.percentComplete) || 0));
+  if (out.durationMin !== undefined) out.durationMin = Math.max(0, Math.round(out.durationMin));
+  if (out.name !== undefined) out.name = String(out.name).slice(0, 500);
+  return out;
+}
+
+/** Applique une opération sur l'instantané (mutation en place d'un clone). */
+function applyOne(snap: ProjectSnapshot, op: Op) {
+  const find = (id: string) => {
+    const t = snap.tasks.find((x) => x.id === id);
+    if (!t) throw new OpError(`Tâche introuvable (${id})`, "NOT_FOUND");
+    return t;
+  };
+  switch (op.op) {
+    case "task.create": {
+      const { id, parentId, order, num, ...fields } = op.task;
+      if (snap.tasks.some((t) => t.id === id)) throw new OpError("Identifiant de tâche déjà utilisé");
+      if (parentId) find(parentId);
+      const n = num && !snap.tasks.some((t) => t.num === num) ? num : Math.max(snap.project.nextTaskNum, ...snap.tasks.map((t) => t.num + 1));
+      snap.project.nextTaskNum = Math.max(snap.project.nextTaskNum, n + 1);
+      snap.tasks.push({
+        ...DEFAULT_TASK_FIELDS,
+        ...EMPTY_COMPUTED,
+        ...sanitizePatch(fields),
+        name: fields.name ?? "",
+        id,
+        num: n,
+        parentId,
+        order,
+      });
+      // Un parent qui devient récapitulatif perd ses affectations (comme MS Project).
+      if (parentId) snap.assignments = snap.assignments.filter((a) => a.taskId !== parentId);
+      return;
+    }
+    case "task.update": {
+      const t = find(op.id);
+      const patch = sanitizePatch(op.patch);
+      if (patch.type === "FIXED_WORK") patch.effortDriven = true;
+      if (patch.effortDriven === false && (patch.type ?? t.type) === "FIXED_WORK") {
+        throw new OpError("Une tâche à travail fixe est obligatoirement pilotée par l'effort");
+      }
+      if (patch.isMilestone === true) patch.durationMin = 0;
+      if (patch.durationMin !== undefined && patch.durationMin > 0 && patch.isMilestone === undefined && t.isMilestone) patch.isMilestone = false;
+      Object.assign(t, patch);
+      return;
+    }
+    case "task.work": {
+      const t = find(op.id);
+      const r = applyWorkEdit(workStateOf(snap, t), { kind: op.field, value: op.value });
+      writeWorkState(snap, t, r.state, new Map());
+      if (op.field === "duration") {
+        t.durationEstimated = false;
+        t.isMilestone = op.value === 0;
+      }
+      return;
+    }
+    case "task.move": {
+      const t = find(op.id);
+      if (op.parentId) {
+        find(op.parentId);
+        if (descendants(snap.tasks, op.id).has(op.parentId)) throw new OpError("Impossible de déplacer une tâche dans sa propre sous-arborescence");
+        const anc = new Set<string>();
+        let cur: string | null = op.parentId;
+        while (cur) {
+          anc.add(cur);
+          cur = snap.tasks.find((x) => x.id === cur)?.parentId ?? null;
+        }
+        if (snap.dependencies.some((d) => (d.predecessorId === op.id && anc.has(d.successorId)) || (d.successorId === op.id && anc.has(d.predecessorId)))) {
+          throw new OpError("Déplacement refusé : la tâche est liée à sa future tâche récapitulative");
+        }
+        snap.assignments = snap.assignments.filter((a) => a.taskId !== op.parentId);
+      }
+      t.parentId = op.parentId;
+      t.order = op.order;
+      return;
+    }
+    case "task.delete": {
+      find(op.id);
+      const gone = descendants(snap.tasks, op.id);
+      snap.tasks = snap.tasks.filter((t) => !gone.has(t.id));
+      snap.dependencies = snap.dependencies.filter((d) => !gone.has(d.predecessorId) && !gone.has(d.successorId));
+      snap.assignments = snap.assignments.filter((a) => !gone.has(a.taskId));
+      snap.mindmap = snap.mindmap.filter((m) => !gone.has(m.taskId));
+      snap.taskLabels = snap.taskLabels.filter((l) => !gone.has(l.taskId));
+      return;
+    }
+    case "task.restore": {
+      for (const t of op.tasks) {
+        if (snap.tasks.some((x) => x.id === t.id)) throw new OpError("Restauration impossible : la tâche existe déjà");
+        snap.tasks.push({ ...t });
+        snap.project.nextTaskNum = Math.max(snap.project.nextTaskNum, t.num + 1);
+      }
+      const ids = new Set(snap.tasks.map((t) => t.id));
+      for (const d of op.dependencies) if (ids.has(d.predecessorId) && ids.has(d.successorId) && !snap.dependencies.some((x) => x.id === d.id)) snap.dependencies.push({ ...d });
+      for (const a of op.assignments) if (ids.has(a.taskId)) snap.assignments.push({ ...a });
+      for (const m of op.mindmap) if (ids.has(m.taskId)) snap.mindmap.push({ ...m });
+      return;
+    }
+    case "dep.create": {
+      const { dep } = op;
+      find(dep.predecessorId);
+      find(dep.successorId);
+      if (dep.predecessorId === dep.successorId) throw new OpError("Une tâche ne peut pas dépendre d'elle-même", "CYCLE");
+      if (snap.dependencies.some((d) => d.predecessorId === dep.predecessorId && d.successorId === dep.successorId)) {
+        throw new OpError("Ce lien existe déjà", "DUPLICATE");
+      }
+      const cycle = findCycle(snap.tasks.map(toEngineTask), snap.dependencies, dep);
+      if (cycle) throw new OpError("Lien refusé : il crée une boucle de dépendances", "CYCLE");
+      if (!["FS", "SS", "FF", "SF"].includes(dep.type)) throw new OpError("Type de lien invalide");
+      snap.dependencies.push({ ...dep, lagMin: Math.round(dep.lagMin) });
+      return;
+    }
+    case "dep.update": {
+      const d = snap.dependencies.find((x) => x.id === op.id);
+      if (!d) throw new OpError("Lien introuvable", "NOT_FOUND");
+      if (op.patch.type) d.type = op.patch.type as DependencyType;
+      if (op.patch.lagMin !== undefined) d.lagMin = Math.round(op.patch.lagMin);
+      return;
+    }
+    case "dep.delete": {
+      snap.dependencies = snap.dependencies.filter((d) => d.id !== op.id);
+      return;
+    }
+    case "assign.set": {
+      const t = find(op.taskId);
+      if (snap.tasks.some((x) => x.parentId === t.id)) throw new OpError("On n'affecte pas de ressource à une tâche récapitulative");
+      if (!snap.resources.some((r) => r.id === op.resourceId)) throw new OpError("Ressource introuvable", "NOT_FOUND");
+      const existing = snap.assignments.find((a) => a.taskId === t.id && a.resourceId === op.resourceId);
+      const r = existing
+        ? applyWorkEdit(workStateOf(snap, t), { kind: "units", resourceId: op.resourceId, value: op.units })
+        : applyWorkEdit(workStateOf(snap, t), { kind: "addAssignment", resourceId: op.resourceId, units: op.units });
+      writeWorkState(snap, t, r.state, new Map(op.id ? [[op.resourceId, op.id]] : []));
+      return;
+    }
+    case "assign.remove": {
+      const t = find(op.taskId);
+      const r = applyWorkEdit(workStateOf(snap, t), { kind: "removeAssignment", resourceId: op.resourceId });
+      writeWorkState(snap, t, r.state, new Map());
+      return;
+    }
+    case "assign.restore": {
+      const t = find(op.taskId);
+      t.durationMin = op.durationMin;
+      t.workMin = op.workMin;
+      snap.assignments = [...snap.assignments.filter((a) => a.taskId !== t.id), ...op.assignments.map((a) => ({ ...a }))];
+      return;
+    }
+    case "mindmap.update": {
+      find(op.taskId);
+      const m = snap.mindmap.find((x) => x.taskId === op.taskId);
+      if (m) Object.assign(m, op.patch);
+      else snap.mindmap.push({ taskId: op.taskId, collapsed: false, color: null, icon: null, ...op.patch });
+      return;
+    }
+    case "label.set": {
+      find(op.taskId);
+      const valid = new Set(snap.labels.map((l) => l.id));
+      snap.taskLabels = [...snap.taskLabels.filter((l) => l.taskId !== op.taskId), ...op.labelIds.filter((id) => valid.has(id)).map((labelId) => ({ taskId: op.taskId, labelId }))];
+      return;
+    }
+  }
+}
+
+export function cloneSnapshot(s: ProjectSnapshot): ProjectSnapshot {
+  return {
+    ...s,
+    project: { ...s.project },
+    tasks: s.tasks.map((t) => ({ ...t })),
+    dependencies: s.dependencies.map((d) => ({ ...d })),
+    assignments: s.assignments.map((a) => ({ ...a })),
+    mindmap: s.mindmap.map((m) => ({ ...m })),
+    taskLabels: s.taskLabels.map((l) => ({ ...l })),
+  };
+}
+
+/** Applique un lot d'opérations de manière atomique. Lève OpError si l'une échoue. */
+export function applyOps(snap: ProjectSnapshot, ops: Op[]): ProjectSnapshot {
+  const next = cloneSnapshot(snap);
+  for (const op of ops) applyOne(next, op);
+  return next;
+}
+
+/** Calcule les opérations inverses (annuler) d'un lot, à partir de l'état avant application. */
+export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
+  const inv: Op[] = [];
+  let cur = cloneSnapshot(before);
+  for (const op of ops) {
+    const t = (id: string) => cur.tasks.find((x) => x.id === id);
+    switch (op.op) {
+      case "task.create":
+        inv.unshift({ op: "task.delete", id: op.task.id });
+        if (op.task.parentId && cur.assignments.some((a) => a.taskId === op.task.parentId)) {
+          inv.unshift(restoreAssignments(cur, op.task.parentId));
+        }
+        break;
+      case "task.update": {
+        const old = t(op.id);
+        if (old) {
+          const patch: Partial<TaskFields> = {};
+          for (const k of Object.keys(op.patch) as (keyof TaskFields)[]) (patch as Record<string, unknown>)[k] = old[k];
+          if ("isMilestone" in op.patch || "durationMin" in op.patch) {
+            patch.isMilestone = old.isMilestone;
+            patch.durationMin = old.durationMin;
+          }
+          inv.unshift({ op: "task.update", id: op.id, patch });
+        }
+        break;
+      }
+      case "task.move": {
+        const old = t(op.id);
+        if (old) {
+          inv.unshift({ op: "task.move", id: op.id, parentId: old.parentId, order: old.order });
+          if (op.parentId) inv.unshift(restoreAssignments(cur, op.parentId));
+        }
+        break;
+      }
+      case "task.delete": {
+        const gone = descendants(cur.tasks, op.id);
+        inv.unshift({
+          op: "task.restore",
+          tasks: cur.tasks.filter((x) => gone.has(x.id)),
+          dependencies: cur.dependencies.filter((d) => gone.has(d.predecessorId) || gone.has(d.successorId)),
+          assignments: cur.assignments.filter((a) => gone.has(a.taskId)),
+          mindmap: cur.mindmap.filter((m) => gone.has(m.taskId)),
+        });
+        break;
+      }
+      case "task.restore":
+        for (const x of op.tasks.filter((x) => !op.tasks.some((y) => y.id === x.parentId))) inv.unshift({ op: "task.delete", id: x.id });
+        break;
+      case "task.work":
+      case "assign.set":
+      case "assign.remove":
+      case "assign.restore": {
+        const id = op.op === "task.work" ? op.id : op.taskId;
+        inv.unshift(restoreAssignments(cur, id));
+        if (op.op === "task.work") {
+          const old = t(id);
+          if (old) inv.unshift({ op: "task.update", id, patch: { durationEstimated: old.durationEstimated, isMilestone: old.isMilestone } });
+        }
+        break;
+      }
+      case "dep.create":
+        inv.unshift({ op: "dep.delete", id: op.dep.id });
+        break;
+      case "dep.update": {
+        const d = cur.dependencies.find((x) => x.id === op.id);
+        if (d) inv.unshift({ op: "dep.update", id: op.id, patch: { type: d.type, lagMin: d.lagMin } });
+        break;
+      }
+      case "dep.delete": {
+        const d = cur.dependencies.find((x) => x.id === op.id);
+        if (d) inv.unshift({ op: "dep.create", dep: { ...d } });
+        break;
+      }
+      case "mindmap.update": {
+        const m = cur.mindmap.find((x) => x.taskId === op.taskId) ?? { taskId: op.taskId, collapsed: false, color: null, icon: null };
+        const patch: Partial<Omit<MindMapDTO, "taskId">> = {};
+        for (const k of Object.keys(op.patch) as (keyof Omit<MindMapDTO, "taskId">)[]) (patch as Record<string, unknown>)[k] = m[k];
+        inv.unshift({ op: "mindmap.update", taskId: op.taskId, patch });
+        break;
+      }
+      case "label.set":
+        inv.unshift({ op: "label.set", taskId: op.taskId, labelIds: cur.taskLabels.filter((l) => l.taskId === op.taskId).map((l) => l.labelId) });
+        break;
+    }
+    cur = applyOps(cur, [op]);
+  }
+  return inv;
+}
+
+function restoreAssignments(snap: ProjectSnapshot, taskId: string): Op {
+  const t = snap.tasks.find((x) => x.id === taskId)!;
+  return {
+    op: "assign.restore",
+    taskId,
+    durationMin: t.durationMin,
+    workMin: t.workMin,
+    assignments: snap.assignments.filter((a) => a.taskId === taskId).map((a) => ({ ...a })),
+  };
+}

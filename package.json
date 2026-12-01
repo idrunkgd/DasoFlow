@@ -1,0 +1,18 @@
+{
+  "name": "dasoflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DasoFlow — From ideas to execution. A Dasolabs product.",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @dasoflow/web dev",
+    "build": "pnpm --filter @dasoflow/engine build && pnpm --filter @dasoflow/web build",
+    "start": "pnpm --filter @dasoflow/web start",
+    "test": "pnpm -r test",
+    "test:engine": "pnpm --filter @dasoflow/engine test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @dasoflow/web db:migrate",
+    "db:deploy": "pnpm --filter @dasoflow/web db:deploy",
+    "db:seed": "pnpm --filter @dasoflow/web db:seed"
+  }
+}

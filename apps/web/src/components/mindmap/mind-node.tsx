@@ -1,0 +1,126 @@
+"use client";
+
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  ChevronRight,
+  Cpu,
+  Diamond,
+  FileText,
+  Flag,
+  Shield,
+  Star,
+  Truck,
+  Wrench,
+  Zap,
+} from "lucide-react";
+import { memo } from "react";
+import { cn } from "@/lib/utils";
+
+export const ICONS = { flag: Flag, star: Star, alert: AlertTriangle, done: CheckCircle2, tool: Wrench, cpu: Cpu, robot: Bot, safety: Shield, truck: Truck, doc: FileText, power: Zap } as const;
+export type IconKey = keyof typeof ICONS;
+
+export interface MindNodeData {
+  [key: string]: unknown;
+  label: string;
+  isRoot: boolean;
+  depth: number;
+  color: string;
+  icon: IconKey | null;
+  selected: boolean;
+  focused: boolean;
+  editing: boolean;
+  collapsed: boolean;
+  childCount: number;
+  match: boolean;
+  details: boolean;
+  isMilestone: boolean;
+  critical: boolean;
+  late: boolean;
+  wbs: string;
+  meta: { duration?: string; dates?: string; who?: string[]; status?: { name: string; color: string }; percent?: number; labels?: { name: string; color: string }[] };
+  layout: "horizontal" | "vertical" | "radial";
+  onToggle: (id: string) => void;
+}
+
+function MindNodeImpl({ id, data }: NodeProps) {
+  const d = data as MindNodeData;
+  const Icon = d.icon ? ICONS[d.icon] : null;
+  const src = d.layout === "horizontal" ? Position.Right : d.layout === "vertical" ? Position.Bottom : Position.Bottom;
+  const tgt = d.layout === "horizontal" ? Position.Left : d.layout === "vertical" ? Position.Top : Position.Top;
+  const hidden = "!opacity-0 !pointer-events-none !min-w-0 !min-h-0 !size-1 !border-0";
+
+  return (
+    <div
+      className={cn(
+        "group relative rounded-[7px] border transition-shadow",
+        d.isRoot ? "px-4 py-2.5 bg-[var(--ink)] text-white border-transparent dark:bg-[var(--brand)]" : "px-2.5 py-1.5 bg-surface",
+        !d.isRoot && (d.depth === 1 ? "border-2" : "border"),
+        d.selected && "ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-[var(--bg)]",
+        d.match && "outline outline-2 outline-[var(--warning)]",
+      )}
+      style={!d.isRoot ? { borderColor: d.depth === 1 ? d.color : `color-mix(in srgb, ${d.color} 45%, var(--border))` } : undefined}
+      data-node-id={id}
+    >
+      <Handle type="target" position={tgt} className={hidden} />
+      <div className="flex items-center gap-1.5 min-w-0">
+        {d.isMilestone && <Diamond className="size-3 shrink-0" style={{ color: d.color }} fill="currentColor" />}
+        {Icon && <Icon className="size-3.5 shrink-0" style={{ color: d.isRoot ? undefined : d.color }} />}
+        <span className={cn("font-medium truncate max-w-[260px]", d.isRoot ? "text-[14px]" : "text-[13px]", !d.label && "text-muted italic", d.editing && "invisible")}>
+          {d.label || "Sans nom"}
+        </span>
+        {d.critical && d.details && !d.isRoot && <span className="size-1.5 rounded-full bg-[var(--bar-critical)] shrink-0" title="Critique" />}
+        {d.late && !d.isRoot && <AlertTriangle className="size-3 text-warning shrink-0" aria-label="En retard" />}
+      </div>
+      {d.details && !d.isRoot && (
+        <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted whitespace-nowrap">
+          <span className="font-mono">{d.wbs}</span>
+          {d.meta.duration && <span>· {d.meta.duration}</span>}
+          {d.meta.dates && <span>· {d.meta.dates}</span>}
+          {d.meta.status && (
+            <span className="chip h-4 px-1 text-[10px]" style={{ background: `color-mix(in srgb, ${d.meta.status.color} 14%, transparent)`, color: d.meta.status.color }}>
+              {d.meta.status.name}
+            </span>
+          )}
+          {d.meta.who?.map((w) => (
+            <span key={w} className="size-4 rounded-full bg-surface-3 grid place-items-center text-[8.5px] font-semibold text-fg-2">
+              {w}
+            </span>
+          ))}
+        </div>
+      )}
+      {d.details && !d.isRoot && d.meta.percent !== undefined && d.meta.percent > 0 && (
+        <div className="absolute left-0 bottom-0 h-[2px] rounded-b" style={{ width: `${d.meta.percent}%`, background: d.color }} />
+      )}
+      {d.meta.labels && d.meta.labels.length > 0 && (
+        <div className="mt-1 flex gap-1">
+          {d.meta.labels.map((l) => (
+            <span key={l.name} className="h-1.5 w-4 rounded-full" style={{ background: l.color }} title={l.name} />
+          ))}
+        </div>
+      )}
+      {d.childCount > 0 && !d.isRoot && (
+        <button
+          className={cn(
+            "nodrag absolute grid place-items-center size-4 rounded-full border bg-surface text-[9px] font-semibold text-fg-2 hover:text-brand",
+            d.layout === "horizontal" ? "-right-2 top-1/2 -translate-y-1/2" : "-bottom-2 left-1/2 -translate-x-1/2",
+            !d.collapsed && "opacity-0 group-hover:opacity-100",
+          )}
+          style={{ borderColor: d.color }}
+          onClick={(e) => {
+            e.stopPropagation();
+            d.onToggle(id);
+          }}
+          title={d.collapsed ? "Déployer" : "Replier"}
+        >
+          {d.collapsed ? d.childCount : <ChevronRight className={cn("size-3", d.layout !== "horizontal" && "rotate-90")} />}
+        </button>
+      )}
+      <Handle type="source" position={src} className={hidden} />
+    </div>
+  );
+}
+
+export const MindNode = memo(MindNodeImpl);

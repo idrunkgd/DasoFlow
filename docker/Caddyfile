@@ -1,0 +1,20 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Flux temps réel (SSE) : pas de mise en tampon.
+	@events path /api/projects/*/events
+	reverse_proxy @events app:3000 {
+		flush_interval -1
+	}
+	reverse_proxy app:3000
+	request_body {
+		max_size 60MB
+	}
+}

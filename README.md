@@ -1,0 +1,85 @@
+# DasoFlow
+### From ideas to execution. A Dasolabs product.
+
+Gestion et planification de projets industriels IT/OT : **Mind Map, Gantt, Liste, Kanban, Calendrier, Ressources, Risques et Tableau de bord** sur un modèle de données unique, avec un moteur de planification déterministe inspiré de Microsoft Project. Auto‑hébergeable, sans dépendance SaaS.
+
+- `SCHEDULING_ENGINE.md` — règles de calcul (calendriers, Travail/Durée/Unités, Effort Driven, CPM)
+- `ARCHITECTURE.md` — architecture, flux de synchronisation, sécurité, rôles
+- `TASKS.md` — état d'avancement détaillé · `ROADMAP.md` — prochaines étapes
+
+## Démarrage en développement (Mac)
+
+Prérequis : Node.js 22, pnpm (`corepack enable`), Docker Desktop (ou PostgreSQL 16 local).
+
+```bash
+pnpm install
+docker compose -f docker-compose.dev.yml up -d --wait   # PostgreSQL sur localhost:54329 (port dédié pour éviter les conflits)
+cp apps/web/.env.example apps/web/.env              # ou créer le fichier, voir ci-dessous
+pnpm db:deploy                                      # applique les migrations
+pnpm db:seed                                        # calendrier belge, admin, projet de démonstration
+pnpm dev                                            # http://localhost:3100
+```
+
+`apps/web/.env` :
+```
+DATABASE_URL=postgresql://dasoflow:dasoflow@127.0.0.1:54329/dasoflow
+APP_URL=http://localhost:3100
+```
+
+Connexion initiale : `admin@dasolabs.be` / `DasoFlow2026` (modifiable via `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` avant le seed). **Changez ce mot de passe** dans Administration.
+
+Le serveur de développement écoute sur le port **3100** (le port 5000 est pris par AirPlay sur macOS).
+
+## Déploiement sur le VPS
+
+```bash
+git clone <dépôt> /opt/dasoflow && cd /opt/dasoflow
+cp .env.example .env        # DOMAIN, POSTGRES_PASSWORD, SEED_ADMIN_PASSWORD…
+docker compose up -d --build
+```
+
+- Caddy obtient automatiquement le certificat HTTPS pour `DOMAIN` (ports 80/443 ouverts, DNS pointant vers le VPS).
+- Au démarrage, le conteneur applique les migrations puis les données initiales (idempotent ; `SEED_ON_START=false` pour désactiver).
+- Les tests du moteur et de l'application sont exécutés pendant le build de l'image : un build qui casse une règle de calcul échoue.
+
+**Coolify** : créer une ressource « Docker Compose » pointant sur ce dépôt, ou une application « Dockerfile » + une base PostgreSQL gérée par Coolify (définir alors `DATABASE_URL`, `APP_URL`, `COOKIE_SECURE=true`, `SEED_ADMIN_PASSWORD` ; le Caddy du compose n'est pas nécessaire, Coolify gère le HTTPS).
+
+### Sauvegarde / restauration
+```bash
+./scripts/backup.sh                       # dump PostgreSQL + pièces jointes dans ./backups (rotation 30 j)
+./scripts/restore.sh backups/dasoflow-AAAAMMJJ-HHMMSS.dump [backups/uploads-….tar.gz]
+```
+Planification conseillée : `15 2 * * * cd /opt/dasoflow && ./scripts/backup.sh >> backups/backup.log 2>&1`
+
+## Tests
+
+```bash
+pnpm test                                            # moteur (86) + web (21)
+pnpm --filter @dasoflow/web build && pnpm start &    # puis :
+pnpm --filter @dasoflow/web test:e2e                 # 7 scénarios Playwright (navigateur Chrome)
+```
+
+## Mode simple / mode expert
+
+Par défaut, DasoFlow s'ouvre en **mode simple** : Vue d'ensemble, Mind Map, Gantt (6 colonnes), Kanban et Paramètres ; le panneau d'une tâche se limite au statut, à l'avancement, à la durée en jours, aux dates, à « Commence après », aux responsables et aux notes.
+Le bouton **Mode simple / Mode expert** (en bas de la navigation) affiche tous les paramètres MS Project (types de tâche, Effort Driven, contraintes, chemin critique, marges, baselines, ressources, risques…). Rien n'est perdu en changeant de mode : c'est seulement l'affichage.
+
+## Raccourcis essentiels
+
+| Mind Map | | Gantt / Liste | |
+|---|---|---|---|
+| Entrée | tâche sœur | Entrée / F2 / saisie directe | éditer la cellule |
+| Tab | sous‑tâche | Tab / Maj+Tab | cellule suivante / précédente |
+| Maj+Tab | remonter d'un niveau | Alt+Maj+→ / ← | indenter / désindenter |
+| F2 | renommer | Alt+Maj+↑ / ↓ | monter / descendre |
+| Suppr | supprimer | Inser | insérer une tâche |
+| Ctrl+C / X / V / D | copier / couper / coller / dupliquer | Suppr | supprimer les lignes |
+| Ctrl+. | replier / déployer | Ctrl+I | ouvrir le détail |
+| Espace + glisser | déplacer le canevas | Ctrl+F | filtrer |
+| Ctrl+Z / Ctrl+Maj+Z | annuler / rétablir (partout) | Ctrl+K | palette de commandes (partout) |
+
+Colonne Prédécesseurs : `12`, `12FS+3j`, `15SS-2j`, `12FS;15FF+1j` (les numéros sont ceux de la colonne ID, immuables).
+
+## Identité visuelle
+
+Charte Dasolabs (Midnight Indigo `#202037`, Electric Blue `#3434E8`, Silver Comet `#F1F1F6`, DM Sans / DM Mono, pictogramme « d »). Toutes les couleurs sont des **design tokens** modifiables dans `apps/web/src/app/globals.css` (bloc `:root` et `.dark`).

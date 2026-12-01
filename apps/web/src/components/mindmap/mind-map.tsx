@@ -1,0 +1,888 @@
+"use client";
+
+import {
+  Background,
+  BackgroundVariant,
+  getNodesBounds,
+  getViewportForBounds,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  useViewport,
+  type Edge,
+  type Node,
+  type NodeChange,
+  type NodeMouseHandler,
+} from "@xyflow/react";
+import {
+  Download,
+  GitFork,
+  Keyboard,
+  Link2,
+  ListTree,
+  Maximize,
+  Network,
+  Orbit,
+  Palette,
+  Rows3,
+  Search,
+  Sparkles,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useUI } from "@/components/providers";
+import { countDescendants, createChild, createSibling, deleteTasks, duplicate, outdent, rename } from "@/lib/client/commands";
+import { isLate } from "@/lib/client/fields";
+import { orderAfter, useProject } from "@/lib/client/store";
+import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
+import { subtree } from "@/lib/ops";
+import { cn, formatDays, formatWall } from "@/lib/utils";
+import { computeLayout, measureText, type MindLayout } from "./layout";
+import { ICONS, MindNode, type IconKey, type MindNodeData } from "./mind-node";
+
+const ROOT = "__root";
+const PALETTE = ["#3434E8", "#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899", "#14B8A6"];
+const nodeTypes = { mind: MindNode };
+
+function isTypingTarget(t: EventTarget | null) {
+  const el = t as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
+}
+
+interface Visible {
+  id: string;
+  parentId: string | null;
+  task: TaskDTO | null;
+  depth: number;
+  color: string;
+}
+
+function visibleTree(snap: ProjectSnapshot): Visible[] {
+  const byParent = new Map<string | null, TaskDTO[]>();
+  for (const t of snap.tasks) {
+    const l = byParent.get(t.parentId) ?? [];
+    l.push(t);
+    byParent.set(t.parentId, l);
+  }
+  for (const l of byParent.values()) l.sort((a, b) => a.order - b.order);
+  const mm = new Map(snap.mindmap.map((m) => [m.taskId, m]));
+  const out: Visible[] = [{ id: ROOT, parentId: null, task: null, depth: 0, color: "var(--brand)" }];
+  const walk = (pid: string | null, depth: number, inherited: string | null) => {
+    (byParent.get(pid) ?? []).forEach((t, i) => {
+      const color = mm.get(t.id)?.color ?? inherited ?? PALETTE[i % PALETTE.length]!;
+      out.push({ id: t.id, parentId: pid ?? ROOT, task: t, depth, color });
+      if (!mm.get(t.id)?.collapsed) walk(t.id, depth + 1, color);
+    });
+  };
+  walk(null, 1, null);
+  return out;
+}
+
+function MindMapInner() {
+  const { locale } = useUI();
+  const snap = useProject((s) => s.snap)!;
+  const selection = useProject((s) => s.selection);
+  const focusId = useProject((s) => s.focusId);
+  const editingId = useProject((s) => s.editingId);
+  const store = useProject;
+  const rf = useReactFlow();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  /**
+   * Éditeur superposé au nœud : toujours monté et focusable, il reçoit la frappe dès la
+   * création d'une tâche (sans attendre que React Flow ait mesuré le nouveau nœud).
+   */
+  const editorRef = useRef<HTMLInputElement>(null);
+  const [editText, setEditText] = useState("");
+  const openEditor = useCallback((initial: string, selectAll = false) => {
+    setEditText(initial);
+    const el = editorRef.current;
+    if (!el) return;
+    el.value = initial;
+    el.focus();
+    if (selectAll) el.select();
+    else el.setSelectionRange(initial.length, initial.length);
+  }, []);
+
+  const [layout, setLayout] = useState<MindLayout>("horizontal");
+  const [details, setDetails] = useState(false);
+  const [showDeps, setShowDeps] = useState(false);
+  const [query, setQuery] = useState("");
+  const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+  const [help, setHelp] = useState(false);
+  const layoutSeq = useRef(0);
+  const fitted = useRef(false);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("df_mindmap_prefs") ?? "{}") as { layout?: MindLayout; details?: boolean; deps?: boolean };
+      if (saved.layout) setLayout(saved.layout);
+      if (saved.details !== undefined) setDetails(saved.details);
+      if (saved.deps !== undefined) setShowDeps(saved.deps);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem("df_mindmap_prefs", JSON.stringify({ layout, details, deps: showDeps }));
+    } catch {
+      /* ignore */
+    }
+  }, [layout, details, showDeps]);
+
+  const visible = useMemo(() => visibleTree(snap), [snap]);
+  const childCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of snap.tasks) if (t.parentId) m.set(t.parentId, (m.get(t.parentId) ?? 0) + 1);
+    return m;
+  }, [snap.tasks]);
+  const mm = useMemo(() => new Map(snap.mindmap.map((m) => [m.taskId, m])), [snap.mindmap]);
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return new Set<string>();
+    return new Set(snap.tasks.filter((t) => t.name.toLowerCase().includes(q) || t.wbs === q || String(t.num) === q).map((t) => t.id));
+  }, [query, snap.tasks]);
+
+  const sizeOf = useCallback(
+    (v: Visible) => {
+      if (!v.task) return { width: Math.max(140, measureText(snap.project.name, "600 14px 'DM Sans Variable', sans-serif") + 40), height: 40 };
+      const icon = mm.get(v.id)?.icon ? 18 : 0;
+      const ms = v.task.isMilestone ? 16 : 0;
+      const base = Math.min(286, measureText(v.task.name || "Sans nom") + 26 + icon + ms + (v.task.critical ? 8 : 0));
+      const labels = snap.taskLabels.some((l) => l.taskId === v.id) ? 8 : 0;
+      return details ? { width: Math.max(base, 190), height: 50 + labels } : { width: Math.max(base, 70), height: 31 + labels };
+    },
+    [details, mm, snap.project.name, snap.taskLabels],
+  );
+
+  // Mise en page automatique (asynchrone, les résultats obsolètes sont ignorés).
+  const layoutKey = useMemo(
+    () => visible.map((v) => `${v.id}:${v.parentId}:${v.task?.name ?? ""}:${v.task?.isMilestone ? 1 : 0}`).join("|") + `|${layout}|${details}`,
+    [visible, layout, details],
+  );
+  useEffect(() => {
+    const seq = ++layoutSeq.current;
+    void computeLayout(
+      visible.map((v) => ({ id: v.id, parentId: v.id === ROOT ? null : v.parentId, ...sizeOf(v) })),
+      layout,
+    ).then((pos) => {
+      if (seq !== layoutSeq.current) return;
+      setPositions(pos);
+      if (!fitted.current) {
+        fitted.current = true;
+        requestAnimationFrame(() => rf.fitView({ padding: 0.15, duration: 0, maxZoom: 1 }));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+
+  // Mode contrôlé : on conserve les dimensions mesurées par React Flow (minimap, glisser-déposer, ajustement).
+  const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    const dims = changes.filter((c): c is Extract<NodeChange, { type: "dimensions" }> => c.type === "dimensions" && !!c.dimensions);
+    if (!dims.length) return;
+    setMeasured((prev) => {
+      const next = new Map(prev);
+      for (const c of dims) next.set(c.id, c.dimensions!);
+      return next;
+    });
+  }, []);
+
+  const sel = useMemo(() => new Set(selection), [selection]);
+  const statusById = useMemo(() => new Map(snap.statuses.map((s) => [s.id, s])), [snap.statuses]);
+  const resById = useMemo(() => new Map(snap.resources.map((r) => [r.id, r])), [snap.resources]);
+  const labelById = useMemo(() => new Map(snap.labels.map((l) => [l.id, l])), [snap.labels]);
+
+  const commit = useCallback((id: string, name: string, then?: "child" | "sibling") => {
+    const s = store.getState();
+    if (s.editingId !== id) return;
+    s.setEditing(null);
+    if (id === ROOT) return;
+    const old = s.snap!.tasks.find((t) => t.id === id)?.name ?? "";
+    rename(id, name.trim() || old || "Nouvelle tâche");
+    if (then === "child") {
+      const nid = createChild(id);
+      if (nid) {
+        s.setEditing(nid);
+        openEditor("");
+        return;
+      }
+    }
+    wrapRef.current?.focus();
+  }, [store, openEditor]);
+  const cancel = useCallback((id: string) => {
+    const s = store.getState();
+    s.setEditing(null);
+    const t = s.snap!.tasks.find((x) => x.id === id);
+    // Une tâche créée puis abandonnée sans nom est retirée.
+    if (t && !t.name && countDescendants([id]) === 0) deleteTasks([id]);
+    wrapRef.current?.focus();
+  }, [store]);
+  const toggle = useCallback((id: string) => {
+    const s = store.getState();
+    const cur = s.snap!.mindmap.find((m) => m.taskId === id)?.collapsed ?? false;
+    s.dispatch([{ op: "mindmap.update", taskId: id, patch: { collapsed: !cur } }], { label: cur ? "Déployer" : "Replier" });
+  }, [store]);
+
+  const nodes: Node[] = useMemo(
+    () =>
+      visible.map((v) => {
+        const t = v.task;
+        const who = t ? snap.assignments.filter((a) => a.taskId === t.id).map((a) => resById.get(a.resourceId)?.initials ?? "?") : [];
+        const status = t?.statusId ? statusById.get(t.statusId) : undefined;
+        const data: MindNodeData = {
+          label: t ? t.name : snap.project.name,
+          isRoot: !t,
+          depth: v.depth,
+          color: v.color,
+          icon: (t ? (mm.get(t.id)?.icon as IconKey | null) : null) ?? null,
+          selected: sel.has(v.id),
+          focused: focusId === v.id,
+          editing: editingId === v.id,
+          collapsed: !!(t && mm.get(t.id)?.collapsed),
+          childCount: t ? (childCount.get(t.id) ?? 0) : 0,
+          match: matches.has(v.id),
+          details,
+          isMilestone: !!t?.isMilestone,
+          critical: !!t?.critical,
+          late: !!t && isLate(t),
+          wbs: t?.wbs ?? "",
+          meta: t
+            ? {
+                duration: t.isSummary ? formatDays(t.computedDurationMin) : t.durationEstimated && !t.start ? undefined : formatDays(t.durationMin),
+                dates: t.start ? `${formatWall(t.start, false, locale)} → ${formatWall(t.finish, false, locale)}` : undefined,
+                who: who.slice(0, 3),
+                status: status ? { name: status.name, color: status.color } : undefined,
+                percent: t.isSummary ? t.rolledPercent : t.percentComplete,
+                labels: snap.taskLabels.filter((l) => l.taskId === t.id).map((l) => labelById.get(l.labelId)!).filter(Boolean),
+              }
+            : {},
+          layout,
+          onToggle: toggle,
+        };
+        return {
+          id: v.id,
+          type: "mind",
+          position: positions.get(v.id) ?? positions.get(v.parentId ?? "") ?? { x: 0, y: 0 },
+          measured: measured.get(v.id),
+          initialWidth: sizeOf(v).width,
+          initialHeight: sizeOf(v).height,
+          data,
+          selected: sel.has(v.id),
+          draggable: v.id !== ROOT && store.getState().can("plan"),
+          connectable: false,
+        };
+      }),
+    [visible, positions, measured, sizeOf, sel, focusId, editingId, details, layout, childCount, matches, mm, statusById, resById, labelById, snap, locale, toggle, store],
+  );
+
+  const edges: Edge[] = useMemo(() => {
+    const visibleIds = new Set(visible.map((v) => v.id));
+    const tree: Edge[] = visible
+      .filter((v) => v.id !== ROOT)
+      .map((v) => ({
+        id: `h-${v.id}`,
+        source: v.parentId!,
+        target: v.id,
+        type: layout === "radial" ? "straight" : "default",
+        style: { stroke: v.color, strokeWidth: v.depth === 1 ? 2.2 : 1.4, opacity: 0.75 },
+        selectable: false,
+      }));
+    if (!showDeps) return tree;
+    const deps: Edge[] = snap.dependencies
+      .filter((d) => visibleIds.has(d.predecessorId) && visibleIds.has(d.successorId))
+      .map((d) => ({
+        id: `d-${d.id}`,
+        source: d.predecessorId,
+        target: d.successorId,
+        type: "default",
+        animated: true,
+        label: d.type === "FS" && !d.lagMin ? undefined : d.type,
+        labelStyle: { fontSize: 10, fill: "var(--text-muted)" },
+        labelBgStyle: { fill: "var(--surface)" },
+        style: { stroke: "var(--warning)", strokeDasharray: "4 3", strokeWidth: 1.2 },
+        selectable: false,
+        zIndex: 10,
+      }));
+    return [...tree, ...deps];
+  }, [visible, layout, showDeps, snap.dependencies]);
+
+  // ---- Navigation au clavier ----------------------------------------------------
+  const focusNode = useCallback(
+    (id: string | null, additive = false) => {
+      if (!id) return;
+      const s = store.getState();
+      s.select(additive ? Array.from(new Set([...s.selection, id])) : [id], id);
+      const p = positions.get(id);
+      if (p) {
+        const vp = rf.getViewport();
+        const el = wrapRef.current!.getBoundingClientRect();
+        const sx = p.x * vp.zoom + vp.x;
+        const sy = p.y * vp.zoom + vp.y;
+        if (sx < 40 || sy < 40 || sx > el.width - 200 || sy > el.height - 60) rf.setCenter(p.x + 60, p.y + 15, { zoom: vp.zoom, duration: 160 });
+      }
+    },
+    [positions, rf, store],
+  );
+
+  const navigate = useCallback(
+    (dir: "left" | "right" | "up" | "down", additive: boolean) => {
+      const cur = store.getState().focusId ?? ROOT;
+      const v = visible.find((x) => x.id === cur);
+      if (!v) return focusNode(ROOT);
+      const kids = visible.filter((x) => x.parentId === cur && x.id !== ROOT);
+      const sibs = visible.filter((x) => x.parentId === v.parentId && x.id !== ROOT);
+      const idx = sibs.findIndex((x) => x.id === cur);
+      if (layout !== "radial") {
+        const toParent = layout === "horizontal" ? "left" : "up";
+        const toChild = layout === "horizontal" ? "right" : "down";
+        const prev = layout === "horizontal" ? "up" : "left";
+        if (dir === toParent) return focusNode(v.parentId ?? ROOT, additive);
+        if (dir === toChild) {
+          if (v.task && mm.get(v.id)?.collapsed) return toggle(v.id);
+          return focusNode(kids[Math.floor((kids.length - 1) / 2)]?.id ?? kids[0]?.id ?? null, additive);
+        }
+        const target = dir === prev ? sibs[idx - 1] : sibs[idx + 1];
+        return focusNode(target?.id ?? null, additive);
+      }
+      // Disposition radiale : navigation spatiale.
+      const p = positions.get(cur);
+      if (!p) return;
+      let best: string | null = null;
+      let bestScore = Infinity;
+      for (const [id, q] of positions) {
+        if (id === cur) continue;
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        const ok = dir === "left" ? dx < -4 && Math.abs(dy) < Math.abs(dx) * 1.5 : dir === "right" ? dx > 4 && Math.abs(dy) < Math.abs(dx) * 1.5 : dir === "up" ? dy < -4 && Math.abs(dx) < Math.abs(dy) * 1.5 : dy > 4 && Math.abs(dx) < Math.abs(dy) * 1.5;
+        if (!ok) continue;
+        const score = Math.hypot(dx, dy);
+        if (score < bestScore) {
+          bestScore = score;
+          best = id;
+        }
+      }
+      focusNode(best, additive);
+    },
+    [visible, layout, positions, focusNode, mm, toggle, store],
+  );
+
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const s = store.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      const focus = s.focusId;
+      const plan = s.can("plan");
+      const realFocus = focus && focus !== ROOT ? focus : null;
+      const selected = s.selection.filter((x) => x !== ROOT);
+      const startEdit = (id: string | null, initial = "", selectAll = false) => {
+        if (!id) return;
+        s.setEditing(id);
+        openEditor(initial, selectAll);
+      };
+
+
+      switch (true) {
+        case e.key === "Enter" && !mod: {
+          e.preventDefault();
+          if (!plan) return;
+          const id = realFocus ? createSibling(realFocus) : createSibling(null);
+          startEdit(id);
+          return;
+        }
+        case e.key === "Tab" && !e.shiftKey: {
+          e.preventDefault();
+          if (!plan) return;
+          const id = realFocus ? createChild(realFocus) : createSibling(null);
+          startEdit(id);
+          return;
+        }
+        case e.key === "Tab" && e.shiftKey: {
+          e.preventDefault();
+          if (plan && selected.length) outdent(selected);
+          return;
+        }
+        case e.key === "F2": {
+          e.preventDefault();
+          if (realFocus && plan) startEdit(realFocus, s.snap!.tasks.find((t) => t.id === realFocus)?.name ?? "", true);
+          return;
+        }
+        case e.key === "Delete" || e.key === "Backspace": {
+          e.preventDefault();
+          if (!plan || !selected.length) return;
+          const n = countDescendants(selected);
+          if (n > 0 && !window.confirm(`Supprimer ${selected.length} tâche(s) et ${n} sous-tâche(s) ?`)) return;
+          deleteTasks(selected);
+          return;
+        }
+        case mod && e.key.toLowerCase() === "z": {
+          e.preventDefault();
+          if (e.shiftKey) s.redo();
+          else s.undo();
+          return;
+        }
+        case mod && e.key.toLowerCase() === "y": {
+          e.preventDefault();
+          s.redo();
+          return;
+        }
+        case mod && e.key.toLowerCase() === "c": {
+          e.preventDefault();
+          if (selected.length) s.copyBranches(selected);
+          return;
+        }
+        case mod && e.key.toLowerCase() === "x": {
+          e.preventDefault();
+          if (selected.length && plan) {
+            s.copyBranches(selected);
+            deleteTasks(selected);
+          }
+          return;
+        }
+        case mod && e.key.toLowerCase() === "v": {
+          e.preventDefault();
+          if (!plan || !s.clipboard) return;
+          const created = s.pasteBranches(realFocus, orderAfter(s.snap!, realFocus, null) - 1);
+          if (created.length) s.select(created, created[0]!);
+          return;
+        }
+        case mod && e.key.toLowerCase() === "d": {
+          e.preventDefault();
+          if (plan && selected.length) duplicate(selected);
+          return;
+        }
+        case mod && e.key.toLowerCase() === "a": {
+          e.preventDefault();
+          s.select(visible.filter((v) => v.id !== ROOT).map((v) => v.id), focus);
+          return;
+        }
+        case mod && e.key.toLowerCase() === "f": {
+          e.preventDefault();
+          document.getElementById("mm-search")?.focus();
+          return;
+        }
+        case e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown": {
+          e.preventDefault();
+          navigate(e.key.slice(5).toLowerCase() as "left", e.shiftKey);
+          return;
+        }
+        case e.key === "Escape": {
+          s.select([], null);
+          return;
+        }
+        case e.key === "." && mod: {
+          e.preventDefault();
+          if (realFocus) toggle(realFocus);
+          return;
+        }
+        case e.key === " " && !mod: {
+          // Espace + glisser : déplacement du canevas (géré par React Flow).
+          return;
+        }
+        case e.key === "i" && mod: {
+          e.preventDefault();
+          if (realFocus) s.openTask(realFocus);
+          return;
+        }
+        case e.key.length === 1 && !mod && !e.altKey && !!realFocus && plan: {
+          // Saisie directe : commence l'édition comme dans XMind (le texte remplace le nom).
+          // La touche n'est pas annulée : elle est saisie directement dans l'éditeur.
+          startEdit(realFocus, "");
+          return;
+        }
+      }
+    },
+    [navigate, toggle, visible, store, openEditor],
+  );
+
+  const onNodeClick: NodeMouseHandler = useCallback(
+    (e, node) => {
+      const s = store.getState();
+      if (e.shiftKey || e.metaKey || e.ctrlKey) {
+        const has = s.selection.includes(node.id);
+        s.select(has ? s.selection.filter((x) => x !== node.id) : [...s.selection, node.id], node.id);
+      } else s.select([node.id], node.id);
+      wrapRef.current?.focus();
+    },
+    [store],
+  );
+  const onNodeDoubleClick: NodeMouseHandler = useCallback(
+    (_e, node) => {
+      const s = store.getState();
+      if (!s.can("plan") || node.id === ROOT) return;
+      s.select([node.id], node.id);
+      s.setEditing(node.id);
+      openEditor(s.snap!.tasks.find((t) => t.id === node.id)?.name ?? "", true);
+    },
+    [store, openEditor],
+  );
+
+  // Glisser-déposer d'une branche sur une autre tâche : elle en devient la dernière sous-tâche.
+  const [dragPreview, setDragPreview] = useState<Map<string, { x: number; y: number }> | null>(null);
+  const onNodeDrag = useCallback((_e: unknown, node: Node) => {
+    setDragPreview(new Map([[node.id, node.position]]));
+  }, []);
+  const onNodeDragStop = useCallback(
+    (_e: unknown, node: Node) => {
+      setDragPreview(null);
+      const s = store.getState();
+      const hit = rf.getIntersectingNodes(node).filter((n) => n.id !== node.id);
+      const target = hit[0]?.id;
+      if (!target) return; // retour à la position calculée
+      const moving = s.selection.includes(node.id) ? s.selection.filter((x) => x !== ROOT) : [node.id];
+      const parentId = target === ROOT ? null : target;
+      for (const id of moving) {
+        if (parentId && subtree(s.snap!, id).has(parentId)) {
+          toast.error("Impossible de déplacer une branche dans sa propre descendance");
+          return;
+        }
+      }
+      let order = orderAfter(s.snap!, parentId, null);
+      s.dispatch(
+        moving.map((id) => ({ op: "task.move" as const, id, parentId, order: order++ })),
+        { label: "Déplacer la branche" },
+      );
+    },
+    [rf, store],
+  );
+
+  const displayNodes = useMemo(() => (dragPreview ? nodes.map((n) => (dragPreview.has(n.id) ? { ...n, position: dragPreview.get(n.id)! } : n)) : nodes), [nodes, dragPreview]);
+
+  // ---- Export ------------------------------------------------------------------
+  const exportImage = async (kind: "png" | "svg" | "pdf") => {
+    const { toPng, toSvg } = await import("html-to-image");
+    const bounds = getNodesBounds(rf.getNodes());
+    const pad = 40;
+    const w = Math.min(8000, bounds.width + pad * 2);
+    const h = Math.min(8000, bounds.height + pad * 2);
+    const vp = getViewportForBounds(bounds, w, h, 0.2, 2, 0.05);
+    const el = wrapRef.current!.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const bg = getComputedStyle(document.body).getPropertyValue("--bg") || "#fff";
+    const opts = { backgroundColor: bg, width: w, height: h, style: { width: `${w}px`, height: `${h}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` } };
+    const name = `${snap.project.code}-mindmap`;
+    if (kind === "svg") {
+      const url = await toSvg(el, opts);
+      return download(url, `${name}.svg`);
+    }
+    const url = await toPng(el, { ...opts, pixelRatio: 2 });
+    if (kind === "png") return download(url, `${name}.png`);
+    const { jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({ orientation: w >= h ? "landscape" : "portrait", unit: "px", format: [w, h] });
+    pdf.addImage(url, "PNG", 0, 0, w, h);
+    pdf.save(`${name}.pdf`);
+  };
+
+  const focusTask = snap.tasks.find((t) => t.id === focusId);
+  const setColor = (c: string | null) => focusTask && store.getState().dispatch([{ op: "mindmap.update", taskId: focusTask.id, patch: { color: c } }]);
+  const setIcon = (i: string | null) => focusTask && store.getState().dispatch([{ op: "mindmap.update", taskId: focusTask.id, patch: { icon: i } }]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <div className="no-print h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface">
+        <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
+          <button className="btn-icon h-6 w-6" data-active={layout === "horizontal"} onClick={() => setLayout("horizontal")} title="Disposition horizontale">
+            <GitFork className="size-3.5 -rotate-90" />
+          </button>
+          <button className="btn-icon h-6 w-6" data-active={layout === "vertical"} onClick={() => setLayout("vertical")} title="Disposition verticale (organigramme)">
+            <Network className="size-3.5" />
+          </button>
+          <button className="btn-icon h-6 w-6" data-active={layout === "radial"} onClick={() => setLayout("radial")} title="Disposition radiale">
+            <Orbit className="size-3.5" />
+          </button>
+        </div>
+        <div className="w-px h-5 bg-line mx-1" />
+        <button className="btn-ghost" data-active={details} onClick={() => setDetails((d) => !d)} title="Mode projet : WBS, durées, dates, responsables, statut">
+          {details ? <Rows3 className="size-3.5" /> : <Sparkles className="size-3.5" />}
+          {details ? "Mode projet" : "Brainstorming"}
+        </button>
+        <button className="btn-icon" data-active={showDeps} onClick={() => setShowDeps((d) => !d)} title="Afficher les dépendances (distinctes des liens hiérarchiques)">
+          <Link2 className="size-3.5" />
+        </button>
+        <div className="relative">
+          <button className="btn-icon" disabled={!focusTask} onClick={() => setPaletteOpen((o) => !o)} title="Couleur et icône de la branche">
+            <Palette className="size-3.5" />
+          </button>
+          {paletteOpen && focusTask && (
+            <div className="absolute z-30 top-8 left-0 panel shadow-[var(--shadow-pop)] p-2 w-[210px] animate-in" onMouseLeave={() => setPaletteOpen(false)}>
+              <p className="label">Couleur</p>
+              <div className="flex flex-wrap gap-1 mb-2">
+                {PALETTE.map((c) => (
+                  <button key={c} className="size-5 rounded" style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />
+                ))}
+                <button className="btn-ghost h-5 px-1 text-[11px]" onClick={() => setColor(null)}>
+                  Auto
+                </button>
+              </div>
+              <p className="label">Icône</p>
+              <div className="flex flex-wrap gap-1">
+                {(Object.keys(ICONS) as IconKey[]).map((k) => {
+                  const I = ICONS[k];
+                  return (
+                    <button key={k} className="btn-icon h-6 w-6" onClick={() => setIcon(k)} aria-label={k}>
+                      <I className="size-3.5" />
+                    </button>
+                  );
+                })}
+                <button className="btn-ghost h-6 px-1 text-[11px]" onClick={() => setIcon(null)}>
+                  Aucune
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="w-px h-5 bg-line mx-1" />
+        <div className="relative">
+          <Search className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
+          <input
+            id="mm-search"
+            className="input h-7 w-[200px] pl-7"
+            placeholder="Rechercher (Ctrl+F)"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                const ids = [...matches];
+                if (!ids.length) return;
+                const cur = ids.indexOf(store.getState().focusId ?? "");
+                const next = ids[(cur + 1) % ids.length]!;
+                // Déplie les ancêtres repliés pour rendre le résultat visible.
+                const ops = [];
+                let p = snap.tasks.find((t) => t.id === next)?.parentId ?? null;
+                while (p) {
+                  if (mm.get(p)?.collapsed) ops.push({ op: "mindmap.update" as const, taskId: p, patch: { collapsed: false } });
+                  p = snap.tasks.find((t) => t.id === p)?.parentId ?? null;
+                }
+                if (ops.length) store.getState().dispatch(ops, { undoable: false });
+                focusNode(next);
+              }
+              if (e.key === "Escape") {
+                setQuery("");
+                wrapRef.current?.focus();
+              }
+            }}
+          />
+          {query && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] text-muted">{matches.size}</span>}
+        </div>
+        <div className="ml-auto flex items-center gap-0.5">
+          <button className="btn-icon" onClick={() => rf.zoomOut({ duration: 120 })} title="Zoom arrière">
+            <ZoomOut className="size-3.5" />
+          </button>
+          <button className="btn-icon" onClick={() => rf.zoomIn({ duration: 120 })} title="Zoom avant">
+            <ZoomIn className="size-3.5" />
+          </button>
+          <button className="btn-icon" onClick={() => rf.fitView({ padding: 0.15, duration: 200 })} title="Ajuster à l'écran">
+            <Maximize className="size-3.5" />
+          </button>
+          <div className="w-px h-5 bg-line mx-1" />
+          <ExportMenu onExport={exportImage} />
+          <button className="btn-icon" data-active={help} onClick={() => setHelp((h) => !h)} title="Raccourcis clavier">
+            <Keyboard className="size-3.5" />
+          </button>
+        </div>
+      </div>
+      <div
+        ref={wrapRef}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        className="flex-1 min-h-0 relative outline-none bg-bg"
+        aria-label="Mind Map — utilisez Entrée, Tab et les flèches pour construire le WBS"
+      >
+        <ReactFlow
+          nodes={displayNodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onNodeClick={onNodeClick}
+          onNodeDoubleClick={onNodeDoubleClick}
+          onNodeDrag={onNodeDrag}
+          onNodeDragStop={onNodeDragStop}
+          onPaneClick={() => store.getState().select([], null)}
+          onSelectionChange={({ nodes: ns }) => {
+            if (ns.length > 1) store.getState().select(ns.map((n) => n.id));
+          }}
+          panOnDrag={[1, 2]}
+          panActivationKeyCode="Space"
+          selectionOnDrag
+          selectionKeyCode={null}
+          multiSelectionKeyCode={["Meta", "Control", "Shift"]}
+          deleteKeyCode={null}
+          disableKeyboardA11y
+          zoomOnDoubleClick={false}
+          minZoom={0.1}
+          maxZoom={2.5}
+          proOptions={{ hideAttribution: true }}
+          nodesFocusable={false}
+          onlyRenderVisibleElements={visible.length > 400}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--border-strong)" />
+          <MiniMap pannable zoomable className="!bg-surface !border !border-line !rounded-md" nodeColor={(n) => ((n.data as MindNodeData).isRoot ? "var(--ink)" : ((n.data as MindNodeData).color as string))} maskColor="rgb(0 0 0 / 0.06)" />
+        </ReactFlow>
+        <EditorOverlay
+          inputRef={editorRef}
+          editingId={editingId}
+          position={editingId ? (positions.get(editingId) ?? positions.get(visible.find((v) => v.id === editingId)?.parentId ?? "") ?? null) : null}
+          minWidth={editingId ? (() => {
+            const v = visible.find((x) => x.id === editingId);
+            return v ? sizeOf(v).width : 120;
+          })() : 120}
+          value={editText}
+          onChange={setEditText}
+          onCommit={(then) => editingId && commit(editingId, editText, then)}
+          onCancel={() => editingId && cancel(editingId)}
+        />
+        {snap.tasks.length === 0 && (
+          <div className="absolute inset-x-0 top-[58%] text-center text-muted pointer-events-none">
+            Sélectionnez le projet puis appuyez sur <span className="kbd">Tab</span> pour créer la première tâche.
+          </div>
+        )}
+        {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+        <div className="absolute left-3 bottom-3 text-[11px] text-muted flex items-center gap-1.5 pointer-events-none">
+          <ListTree className="size-3.5" />
+          {snap.tasks.length} tâches · <span className="kbd">Entrée</span> sœur · <span className="kbd">Tab</span> enfant · <span className="kbd">F2</span> renommer
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function download(url: string, name: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+}
+
+function ExportMenu({ onExport }: { onExport: (k: "png" | "svg" | "pdf") => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button className="btn-ghost" onClick={() => setOpen((o) => !o)}>
+        <Download className="size-3.5" /> Exporter
+      </button>
+      {open && (
+        <div className="absolute right-0 top-8 z-30 panel shadow-[var(--shadow-pop)] p-1 w-36 animate-in" onMouseLeave={() => setOpen(false)}>
+          {(["png", "svg", "pdf"] as const).map((k) => (
+            <button
+              key={k}
+              className="btn-ghost w-full justify-start"
+              onClick={() => {
+                setOpen(false);
+                void onExport(k).catch((e) => toast.error(`Export impossible : ${(e as Error).message}`));
+              }}
+            >
+              {k.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShortcutHelp({ onClose }: { onClose: () => void }) {
+  const rows: [string, string][] = [
+    ["Entrée", "Créer une tâche sœur"],
+    ["Tab", "Créer une sous-tâche"],
+    ["Maj + Tab", "Remonter d'un niveau"],
+    ["F2 ou saisie directe", "Renommer"],
+    ["Suppr", "Supprimer (confirmation si sous-tâches)"],
+    ["Ctrl/⌘ + Z / Maj + Z", "Annuler / rétablir"],
+    ["Ctrl/⌘ + C / X / V", "Copier / couper / coller une branche"],
+    ["Ctrl/⌘ + D", "Dupliquer"],
+    ["Ctrl/⌘ + .", "Replier / déployer"],
+    ["Ctrl/⌘ + I", "Ouvrir le détail"],
+    ["Flèches (Maj : ajouter)", "Naviguer entre les nœuds"],
+    ["Espace + glisser", "Déplacer le canevas"],
+    ["Glisser un nœud sur un autre", "Changer de parent"],
+    ["Échap", "Quitter l'édition / désélectionner"],
+  ];
+  return (
+    <div className="absolute right-3 top-3 z-20 panel shadow-[var(--shadow-pop)] p-3 w-[300px] animate-in">
+      <div className="flex items-center mb-2">
+        <h3 className="font-semibold text-[12.5px]">Raccourcis du Mind Map</h3>
+        <button className="btn-ghost h-6 ml-auto" onClick={onClose}>
+          Fermer
+        </button>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="font-mono text-[11px] text-fg-2 whitespace-nowrap">{k}</dt>
+            <dd className="text-muted">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+export function MindMap() {
+  return (
+    <ReactFlowProvider>
+      <MindMapInner />
+    </ReactFlowProvider>
+  );
+}
+
+function EditorOverlay({
+  inputRef,
+  editingId,
+  position,
+  minWidth,
+  value,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  editingId: string | null;
+  position: { x: number; y: number } | null;
+  minWidth: number;
+  value: string;
+  onChange: (v: string) => void;
+  onCommit: (then?: "child") => void;
+  onCancel: () => void;
+}) {
+  const vp = useViewport();
+  const active = !!editingId && editingId !== ROOT;
+  const style: React.CSSProperties = active && position
+    ? {
+        left: position.x * vp.zoom + vp.x,
+        top: position.y * vp.zoom + vp.y,
+        width: Math.max(minWidth, measureText(value) + 34) * vp.zoom,
+        height: 31 * vp.zoom,
+        fontSize: 13 * vp.zoom,
+      }
+    : { left: 0, top: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" };
+  return (
+    <input
+      ref={inputRef}
+      value={value}
+      aria-label="Nom de la tâche"
+      tabIndex={active ? 0 : -1}
+      className={cn("absolute z-30 rounded-[7px] border-2 border-[var(--brand)] bg-surface px-2.5 font-medium text-fg outline-none shadow-[var(--shadow-pop)]", !active && "border-0 shadow-none")}
+      style={style}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (!active) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onCommit();
+        } else if (e.key === "Tab") {
+          e.preventDefault();
+          onCommit(e.shiftKey ? undefined : "child");
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      onBlur={() => active && onCommit()}
+    />
+  );
+}

@@ -1,0 +1,17 @@
+# Base PostgreSQL seule pour le développement local : docker compose -f docker-compose.dev.yml up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dasoflow
+      POSTGRES_PASSWORD: dasoflow
+      POSTGRES_DB: dasoflow
+    ports: ["54329:5432"]
+    volumes: [dev_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dasoflow -d dasoflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  dev_db:

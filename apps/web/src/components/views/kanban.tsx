@@ -1,0 +1,222 @@
+"use client";
+
+import { AlertTriangle, Diamond, Filter } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useUI } from "@/components/providers";
+import { isLate } from "@/lib/client/fields";
+import { useProject } from "@/lib/client/store";
+import type { TaskDTO } from "@/lib/model";
+import { cn, formatWall } from "@/lib/utils";
+
+type GroupBy = "status" | "assignee" | "priority" | "package";
+
+const PRIORITY_BANDS = [
+  { key: "high", label: "Haute (≥ 700)", test: (p: number) => p >= 700, color: "#EF4444" },
+  { key: "normal", label: "Normale (400–699)", test: (p: number) => p >= 400 && p < 700, color: "#3434E8" },
+  { key: "low", label: "Basse (< 400)", test: (p: number) => p < 400, color: "#9394a6" },
+];
+
+/**
+ * Kanban : glisser une carte change le statut (ou le responsable / la priorité / le lot),
+ * jamais les dates — celles-ci restent pilotées par le moteur de planification.
+ */
+export function Kanban() {
+  const { locale } = useUI();
+  const snap = useProject((s) => s.snap)!;
+  const dispatch = useProject((s) => s.dispatch);
+  const openTask = useProject((s) => s.openTask);
+  const filter = useProject((s) => s.filter);
+  const setFilter = useProject((s) => s.setFilter);
+  const canTrack = useProject((s) => s.caps.includes("track"));
+  const canPlan = useProject((s) => s.caps.includes("plan"));
+  const [groupBy, setGroupBy] = useState<GroupBy>("status");
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [onlyLate, setOnlyLate] = useState(false);
+  const [labelFilter, setLabelFilter] = useState<string>("");
+
+  const leaves = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return snap.tasks.filter(
+      (t) =>
+        !t.isSummary &&
+        (!q || t.name.toLowerCase().includes(q)) &&
+        (!onlyLate || isLate(t)) &&
+        (!labelFilter || snap.taskLabels.some((l) => l.taskId === t.id && l.labelId === labelFilter)),
+    );
+  }, [snap.tasks, snap.taskLabels, filter, onlyLate, labelFilter]);
+
+  const topAncestor = useMemo(() => {
+    const byId = new Map(snap.tasks.map((t) => [t.id, t]));
+    const m = new Map<string, TaskDTO | null>();
+    for (const t of snap.tasks) {
+      let cur: TaskDTO | undefined = t;
+      while (cur?.parentId) cur = byId.get(cur.parentId);
+      m.set(t.id, cur && cur.id !== t.id ? cur : null);
+    }
+    return m;
+  }, [snap.tasks]);
+
+  const columns = useMemo(() => {
+    if (groupBy === "status") {
+      return [
+        { key: "", label: "Sans statut", color: "#9394a6", tasks: leaves.filter((t) => !t.statusId) },
+        ...snap.statuses.map((s) => ({ key: s.id, label: s.name, color: s.color, tasks: leaves.filter((t) => t.statusId === s.id) })),
+      ];
+    }
+    if (groupBy === "assignee") {
+      const unassigned = leaves.filter((t) => !snap.assignments.some((a) => a.taskId === t.id));
+      return [
+        { key: "", label: "Non affectées", color: "#9394a6", tasks: unassigned },
+        ...snap.resources
+          .filter((r) => r.active)
+          .map((r) => ({ key: r.id, label: r.name, color: r.color, tasks: leaves.filter((t) => snap.assignments.some((a) => a.taskId === t.id && a.resourceId === r.id)) }))
+          .filter((c) => c.tasks.length > 0),
+      ];
+    }
+    if (groupBy === "priority") return PRIORITY_BANDS.map((b) => ({ key: b.key, label: b.label, color: b.color, tasks: leaves.filter((t) => b.test(t.priority)) }));
+    const tops = snap.tasks.filter((t) => !t.parentId && t.isSummary);
+    return [
+      { key: "", label: "Hors lot", color: "#9394a6", tasks: leaves.filter((t) => !topAncestor.get(t.id)) },
+      ...tops.map((p) => ({ key: p.id, label: `${p.wbs} ${p.name}`, color: "#3434E8", tasks: leaves.filter((t) => topAncestor.get(t.id)?.id === p.id) })),
+    ].filter((c) => c.key === "" ? c.tasks.length > 0 : true);
+  }, [groupBy, leaves, snap, topAncestor]);
+
+  const drop = (colKey: string) => {
+    const t = snap.tasks.find((x) => x.id === dragId);
+    setDragId(null);
+    setOver(null);
+    if (!t) return;
+    if (groupBy === "status") {
+      if ((t.statusId ?? "") === colKey || !canTrack) return;
+      const st = snap.statuses.find((s) => s.id === colKey);
+      // Le statut ne modifie jamais les dates. « Terminée » complète l'avancement, rien d'autre.
+      const patch: Partial<TaskDTO> = { statusId: colKey || null };
+      if (st?.category === "DONE") patch.percentComplete = 100;
+      dispatch([{ op: "task.update", id: t.id, patch }], { label: "Changer le statut" });
+    } else if (groupBy === "priority" && canPlan) {
+      const value = colKey === "high" ? 800 : colKey === "normal" ? 500 : 200;
+      if (!PRIORITY_BANDS.find((b) => b.key === colKey)!.test(t.priority)) dispatch([{ op: "task.update", id: t.id, patch: { priority: value } }]);
+    } else if (groupBy === "assignee" && canPlan) {
+      const cur = snap.assignments.filter((a) => a.taskId === t.id);
+      if (colKey && cur.some((a) => a.resourceId === colKey)) return;
+      const ops = [
+        ...cur.map((a) => ({ op: "assign.remove" as const, taskId: t.id, resourceId: a.resourceId })),
+        ...(colKey ? [{ op: "assign.set" as const, taskId: t.id, resourceId: colKey, units: 1 }] : []),
+      ];
+      if (ops.length) dispatch(ops, { label: "Réaffecter" });
+    }
+  };
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <div className="h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface">
+        <span className="text-[11.5px] text-muted mr-1">Regrouper par</span>
+        <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
+          {(
+            [
+              ["status", "Statut"],
+              ["assignee", "Responsable"],
+              ["priority", "Priorité"],
+              ["package", "Lot"],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} className={cn("btn h-6 px-2 text-[11.5px]", groupBy === k ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setGroupBy(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <div className="w-px h-5 bg-line mx-1" />
+        <div className="relative">
+          <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
+          <input className="input h-7 w-[180px] pl-7" placeholder="Filtrer" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </div>
+        <select className="input h-7 w-[140px]" value={labelFilter} onChange={(e) => setLabelFilter(e.target.value)}>
+          <option value="">Toutes étiquettes</option>
+          {snap.labels.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn-ghost" onClick={() => setOnlyLate((v) => !v)}>
+          <AlertTriangle className={cn("size-3.5", onlyLate && "text-warning")} /> En retard
+        </button>
+        <span className="ml-auto text-[11px] text-muted">{leaves.length} cartes · changer de colonne ne modifie pas les dates</span>
+      </div>
+      <div className="flex-1 min-h-0 overflow-x-auto scroll-thin">
+        <div className="h-full flex gap-3 p-3 min-w-max">
+          {columns.map((c) => (
+            <div
+              key={c.key || "none"}
+              className={cn("w-[272px] shrink-0 flex flex-col rounded-[var(--radius)] bg-surface-2/70 border border-transparent", over === c.key && "border-[var(--brand)] bg-brand-soft")}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(c.key);
+              }}
+              onDragLeave={() => setOver((o) => (o === c.key ? null : o))}
+              onDrop={() => drop(c.key)}
+            >
+              <div className="h-9 px-2.5 flex items-center gap-2">
+                <span className="size-2 rounded-full" style={{ background: c.color }} />
+                <span className="font-semibold text-[12.5px] truncate">{c.label}</span>
+                <span className="text-muted text-[11px] ml-auto">{c.tasks.length}</span>
+              </div>
+              <div className="flex-1 overflow-y-auto scroll-thin px-2 pb-2 space-y-1.5">
+                {c.tasks.map((t) => {
+                  const who = snap.assignments.filter((a) => a.taskId === t.id).map((a) => snap.resources.find((r) => r.id === a.resourceId)!);
+                  const late = isLate(t);
+                  return (
+                    <div
+                      key={t.id}
+                      draggable={canTrack}
+                      onDragStart={() => setDragId(t.id)}
+                      onDragEnd={() => setDragId(null)}
+                      onClick={() => openTask(t.id)}
+                      className={cn("panel p-2 cursor-pointer hover:border-line-strong transition-colors", dragId === t.id && "opacity-40", t.critical && "border-l-2 border-l-[var(--bar-critical)]")}
+                    >
+                      <div className="flex items-start gap-1.5">
+                        {t.isMilestone && <Diamond className="size-3 mt-0.5 shrink-0" fill="currentColor" />}
+                        <span className="font-medium leading-snug flex-1">{t.name}</span>
+                        <span className="font-mono text-[10px] text-muted">{t.wbs}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {snap.taskLabels
+                          .filter((l) => l.taskId === t.id)
+                          .map((l) => snap.labels.find((x) => x.id === l.labelId)!)
+                          .map((l) => (
+                            <span key={l.id} className="chip text-white text-[10px] h-4" style={{ background: l.color }}>
+                              {l.name}
+                            </span>
+                          ))}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-muted">
+                        <span className={cn("tabular", late && "text-warning font-medium")}>
+                          {late && <AlertTriangle className="size-3 inline mr-0.5 -mt-0.5" />}
+                          {formatWall(t.finish, false, locale)}
+                        </span>
+                        <span className="tabular">· {Math.round(t.percentComplete)} %</span>
+                        <span className="ml-auto flex -space-x-1">
+                          {who.slice(0, 3).map((r) => (
+                            <span key={r.id} title={r.name} className="size-5 rounded-full grid place-items-center text-[8.5px] font-semibold text-white ring-2 ring-[var(--surface)]" style={{ background: r.color }}>
+                              {r.initials}
+                            </span>
+                          ))}
+                        </span>
+                      </div>
+                      {t.percentComplete > 0 && (
+                        <div className="h-1 mt-1.5 rounded-full bg-surface-3 overflow-hidden">
+                          <div className="h-full bg-brand" style={{ width: `${t.percentComplete}%` }} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

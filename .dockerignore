@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/dist
+**/test-results
+**/e2e/screens
+**/.env
+**/.env.*
+!**/.env.example
+.git
+data
+backups

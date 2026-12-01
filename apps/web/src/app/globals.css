@@ -1,0 +1,219 @@
+@import "tailwindcss";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource/dm-mono/400.css";
+@import "@xyflow/react/dist/style.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * ─── Design tokens DasoFlow ─────────────────────────────────────────────
+ * Charte Dasolabs : Midnight Indigo #202037 · Electric Blue #3434E8 · Silver Comet #F1F1F6
+ * Modifier uniquement ces variables pour adapter les couleurs de la marque.
+ */
+:root {
+  --brand: #3434e8;
+  --brand-hover: #2a2ad0;
+  --brand-soft: rgb(52 52 232 / 0.1);
+  --ink: #202037;
+  --stellar: #07070d;
+
+  --bg: #f6f6f9;
+  --surface: #ffffff;
+  --surface-2: #f1f1f6;
+  --surface-3: #e8e8f0;
+  --border: #e3e3ec;
+  --border-strong: #c8c9d5;
+  --text: #202037;
+  --text-2: #4a4d6a;
+  --text-muted: #6b6d80;
+
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #e5484d;
+  --info: #0ea5e9;
+
+  /* Planning */
+  --bar: #3434e8;
+  --bar-progress: #1f1fa8;
+  --bar-critical: #e5484d;
+  --bar-critical-progress: #a8262b;
+  --bar-summary: #202037;
+  --bar-baseline: #b5b6c6;
+  --bar-manual: #8b8fe8;
+  --link: #6b6d80;
+  --today: #f59e0b;
+  --nonworking: rgb(32 32 55 / 0.035);
+  --row-alt: rgb(32 32 55 / 0.018);
+  --selection: rgb(52 52 232 / 0.09);
+
+  --radius: 6px;
+  --shadow-pop: 0 8px 30px rgb(7 7 13 / 0.12), 0 1px 3px rgb(7 7 13 / 0.08);
+  color-scheme: light;
+}
+
+.dark {
+  --brand: #5b5bf0;
+  --brand-hover: #7373f4;
+  --brand-soft: rgb(91 91 240 / 0.16);
+
+  --bg: #0c0c16;
+  --surface: #13131f;
+  --surface-2: #1a1a29;
+  --surface-3: #232335;
+  --border: #262638;
+  --border-strong: #3a3d5a;
+  --text: #ececf3;
+  --text-2: #b8b9cc;
+  --text-muted: #8a8ca3;
+
+  --bar: #5b5bf0;
+  --bar-progress: #3434c0;
+  --bar-critical: #f06065;
+  --bar-critical-progress: #b8363b;
+  --bar-summary: #c8c9d5;
+  --bar-baseline: #4a4d6a;
+  --bar-manual: #8b8fe8;
+  --link: #8a8ca3;
+  --nonworking: rgb(255 255 255 / 0.025);
+  --row-alt: rgb(255 255 255 / 0.015);
+  --selection: rgb(91 91 240 / 0.16);
+  --shadow-pop: 0 8px 30px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-ink: var(--ink);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-muted: var(--text-muted);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --radius-ui: var(--radius);
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  border-color: var(--border);
+}
+
+::selection {
+  background: var(--brand-soft);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Barres de défilement discrètes */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Composants de base (inspirés shadcn/ui, compacts) — utilitaires Tailwind v4 */
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-[var(--radius)] text-[12.5px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand;
+}
+@utility btn-primary {
+  @apply btn bg-brand text-white hover:bg-brand-hover;
+}
+@utility btn-ghost {
+  @apply btn text-fg-2 hover:bg-surface-2 hover:text-fg;
+}
+@utility btn-outline {
+  @apply btn border border-line bg-surface text-fg hover:bg-surface-2;
+}
+@utility btn-danger {
+  @apply btn bg-danger text-white hover:opacity-90;
+}
+@utility btn-icon {
+  @apply btn w-7 px-0 text-fg-2 hover:bg-surface-2 hover:text-fg;
+}
+@utility input {
+  @apply h-8 w-full rounded-[var(--radius)] border border-line bg-surface px-2.5 text-[13px] text-fg placeholder:text-muted outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft transition-shadow disabled:opacity-60;
+}
+@utility label {
+  @apply block text-[11px] font-medium text-muted mb-1;
+}
+@utility kbd {
+  @apply inline-flex items-center h-[18px] min-w-[18px] px-1 rounded border border-line bg-surface-2 font-mono text-[10.5px] text-muted;
+}
+@utility panel {
+  @apply bg-surface border border-line rounded-[var(--radius)];
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 h-5 px-1.5 rounded text-[11px] font-medium whitespace-nowrap;
+}
+
+[data-active="true"].btn-icon,
+[data-active="true"].btn-ghost {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/* React Flow : intégration thème */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-node-border-radius: 6px;
+  --xy-edge-stroke: var(--border-strong);
+  --xy-minimap-background-color: var(--surface);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-2);
+  --xy-controls-button-color: var(--text-2);
+  --xy-controls-button-border-color: var(--border);
+}
+.react-flow__attribution {
+  display: none;
+}
+
+@keyframes df-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-in {
+  animation: df-fade-in 120ms ease-out;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

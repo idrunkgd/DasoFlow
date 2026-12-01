@@ -1,0 +1,67 @@
+# DasoFlow — déploiement auto-hébergé : PostgreSQL + application + Caddy (HTTPS automatique).
+#   cp .env.example .env   # puis renseigner DOMAIN, mots de passe et secrets
+#   docker compose up -d --build
+name: dasoflow
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dasoflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-dasoflow}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dasoflow} -d ${POSTGRES_DB:-dasoflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+
+  app:
+    build: .
+    image: dasoflow:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dasoflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-dasoflow}
+      APP_URL: https://${DOMAIN:?Définir DOMAIN dans .env}
+      COOKIE_SECURE: "true"
+      SEED_ON_START: ${SEED_ON_START:-true}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@dasolabs.be}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Définir SEED_ADMIN_PASSWORD dans .env}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-50}
+    volumes:
+      - uploads:/data/uploads
+    networks: [internal, web]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@dasolabs.be}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [web]
+
+volumes:
+  db_data:
+  uploads:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+  web:
