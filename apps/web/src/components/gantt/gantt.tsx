@@ -22,6 +22,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { exportGanttPdf, type PdfFormat } from "./gantt-pdf";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
@@ -523,10 +524,21 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     store.getState().dispatch([{ op: "dep.create", dep: { id: newId(), predecessorId: from, successorId: to, type: "FS", lagMin: 0 } }], { label: "Lier" });
   };
   const [linkMode, setLinkMode] = useState(false);
-  const [pdfMenu, setPdfMenu] = useState(false);
+  const [pdfMenu, setPdfMenu] = useState<{ top: number; right: number } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  useEffect(() => {
+    if (!pdfMenu) return;
+    const close = () => setPdfMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+    };
+  }, [pdfMenu]);
   const exportPdf = async (format: PdfFormat, mode: "download" | "print") => {
-    setPdfMenu(false);
+    setPdfMenu(null);
     setPdfBusy(true);
     try {
       await exportGanttPdf({ project: snap.project, rows, dependencies: snap.dependencies, critical: effectiveOpts.critical, format, locale }, mode);
@@ -661,13 +673,20 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             {rows.length} / {snap.tasks.length} tâches
           </span>
           <div className="relative">
-            <button className="btn-ghost" data-active={pdfMenu} onClick={() => setPdfMenu((v) => !v)} title="Exporter le Gantt en PDF ou l'imprimer" aria-haspopup="menu" aria-expanded={pdfMenu}>
+            <button
+              className="btn-ghost"
+              data-active={!!pdfMenu}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setPdfMenu((v) => (v ? null : { top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) }));
+              }} title="Exporter le Gantt en PDF ou l'imprimer" aria-haspopup="menu" aria-expanded={!!pdfMenu}>
               {pdfBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Printer className="size-3.5" />} PDF
             </button>
-            {pdfMenu && (
+            {pdfMenu &&
+              createPortal(
               <>
-                <div className="fixed inset-0 z-30" onClick={() => setPdfMenu(false)} />
-                <div role="menu" className="absolute right-0 top-8 z-40 panel shadow-[var(--shadow-pop)] p-1 w-[230px] text-[12.5px] animate-in">
+                <div className="fixed inset-0 z-[60]" onClick={() => setPdfMenu(null)} />
+                <div role="menu" className="fixed z-[61] panel shadow-[var(--shadow-pop)] p-1 w-[230px] text-[12.5px] animate-in" style={{ top: pdfMenu.top, right: pdfMenu.right }}>
                   {(
                     [
                       ["a3", "download", "Télécharger le PDF (A3 paysage)"],
@@ -681,7 +700,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
                   ))}
                   <p className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted leading-snug">Les tâches repliées ou filtrées ne sont pas incluses.</p>
                 </div>
-              </>
+              </>,
+              document.body,
             )}
           </div>
         </div>
