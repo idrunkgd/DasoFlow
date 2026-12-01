@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Plus, Save } from "lucide-react";
+import { AlertTriangle, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -33,7 +33,35 @@ const TYPES: Record<Res["type"], string> = { WORK: "Humaine", MATERIAL: "Matéri
 
 export function ResourcePool({ resources, calendars, users, load, canEdit }: { resources: Res[]; calendars: { id: string; name: string }[]; users: { id: string; name: string }[]; load: Load; canEdit: boolean }) {
   const router = useRouter();
-  const [edit, setEdit] = useState<Partial<Res> | null>(null);
+  const [edit, setEditState] = useState<Partial<Res> | null>(null);
+  const [del, setDel] = useState<null | "loading" | { tasks: number; actualWorkMin: number; projects: { id: string; name: string; code: string; tasks: number }[] }>(null);
+  const [deleting, setDeleting] = useState(false);
+  const setEdit = (e: Partial<Res> | null) => {
+    setEditState(e);
+    if (!e || e.id !== edit?.id) setDel(null);
+  };
+
+  const askDelete = async () => {
+    if (!edit?.id) return;
+    setDel("loading");
+    const r = await fetch(`/api/resources/${edit.id}`);
+    if (!r.ok) {
+      setDel(null);
+      return toast.error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Suppression impossible");
+    }
+    setDel(await r.json());
+  };
+
+  const confirmDelete = async () => {
+    if (!edit?.id) return;
+    setDeleting(true);
+    const r = await fetch(`/api/resources/${edit.id}`, { method: "DELETE" });
+    setDeleting(false);
+    if (!r.ok) return toast.error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Suppression impossible");
+    toast.success(`« ${edit.name} » supprimée`);
+    setEdit(null);
+    router.refresh();
+  };
   const weeks = Array.from({ length: load.weeks }, (_, i) => load.fromDay + i * 7);
 
   const save = async () => {
@@ -185,7 +213,44 @@ export function ResourcePool({ resources, calendars, users, load, canEdit }: { r
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={edit.active ?? true} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Active
           </label>
+          {del && del !== "loading" && (
+            <div className="rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/5 p-3 space-y-2 text-[12.5px]" role="alertdialog" aria-label="Confirmer la suppression">
+              <p className="font-medium">Supprimer définitivement « {edit.name} » ?</p>
+              {del.tasks === 0 ? (
+                <p className="text-muted">Cette ressource n&apos;est affectée à aucune tâche.</p>
+              ) : (
+                <>
+                  <p>
+                    Elle sera retirée de <b>{del.tasks} tâche{del.tasks > 1 ? "s" : ""}</b>, et les plannings concernés seront recalculés :
+                  </p>
+                  <ul className="list-disc pl-5 text-muted">
+                    {del.projects.map((p) => (
+                      <li key={p.id}>
+                        {p.code} · {p.name} ({p.tasks} tâche{p.tasks > 1 ? "s" : ""})
+                      </li>
+                    ))}
+                  </ul>
+                  {del.actualWorkMin > 0 && <p className="text-[var(--danger)]">Le travail réel déjà saisi pour cette ressource ({Math.round(del.actualWorkMin / 60)} h) sera perdu.</p>}
+                  <p className="text-muted">Pour garder l&apos;historique, décochez plutôt « Active ».</p>
+                </>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button className="btn-ghost" onClick={() => setDel(null)}>
+                  Annuler
+                </button>
+                <button className="btn-primary !bg-[var(--danger)] !border-[var(--danger)]" disabled={deleting} onClick={() => void confirmDelete()}>
+                  {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />} Supprimer définitivement
+                </button>
+              </div>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-1">
+            {edit.id && canEdit && !del && (
+              <button className="btn-ghost mr-auto text-[var(--danger)]" onClick={() => void askDelete()}>
+                <Trash2 className="size-3.5" /> Supprimer
+              </button>
+            )}
+            {del === "loading" && <Loader2 className="size-3.5 animate-spin mr-auto self-center text-muted" />}
             <button className="btn-ghost" onClick={() => setEdit(null)}>
               Annuler
             </button>

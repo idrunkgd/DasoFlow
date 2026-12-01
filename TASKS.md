@@ -7,6 +7,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ Liens entre tâches au clic dans le Gantt (bouton « Lier » : clic sur une tâche puis sur la suivante, enchaînable) ; poignée de liaison visible au survol
 - ✅ Clic sur une flèche : type (Fin → Début, Début → Début, Fin → Fin, Début → Fin), décalage en jours (ex. SS+5 j, FS+5 j, négatif = chevauchement), suppression, phrase en clair
 - ✅ Fiche tâche (mode simple) : « Dépend de » avec type et décalage par lien
+- ✅ Suppression d’une ressource du pool : aperçu des tâches et projets touchés, retrait des affectations via le moteur (recalcul, temps réel), alerte si du travail réel est perdu
 
 ## Phase 1 — Architecture, base de données, authentification ✅
 - ✅ Monorepo pnpm : `packages/engine` (moteur pur) + `apps/web` (Next.js 15)
