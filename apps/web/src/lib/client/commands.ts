@@ -2,7 +2,7 @@
 
 import type { ProjectSnapshot } from "@/lib/model";
 import { newId, type Op } from "@/lib/ops";
-import { orderAfter, useProject } from "./store";
+import { isPurchaseNode, orderAfter, purchaseIdOf, purchaseNodeId, useProject } from "./store";
 
 /**
  * Commandes de structure partagées par le Mind Map, le Gantt et la Liste :
@@ -69,8 +69,11 @@ export function indent(ids: string[]) {
   if (ops.length) st().dispatch(ops, { label: "Indenter" });
 }
 
-export function deleteTasks(ids: string[]) {
+export function deleteTasks(allIds: string[]) {
   const s = snap();
+  const purchaseIds = allIds.filter(isPurchaseNode).map(purchaseIdOf);
+  const ids = allIds.filter((x) => !isPurchaseNode(x));
+  if (!ids.length) return deletePurchases(purchaseIds);
   // Focus sur le frère précédent (ou le parent) après suppression.
   const first = task(ids[0]!);
   let nextFocus: string | null = null;
@@ -87,7 +90,14 @@ export function deleteTasks(ids: string[]) {
     }
     return true;
   });
-  if (st().dispatch(roots.map((id) => ({ op: "task.delete" as const, id })), { label: "Supprimer" })) {
+  const gone = new Set(roots.flatMap((id) => [...subtreeIds(s, id)]));
+  const extra: Op[] = purchaseIds
+    .filter((pid) => {
+      const p = s.purchases.find((x) => x.id === pid);
+      return p && !(p.taskId && gone.has(p.taskId));
+    })
+    .map((id) => ({ op: "purchase.delete", id }));
+  if (st().dispatch([...roots.map((id) => ({ op: "task.delete" as const, id })), ...extra], { label: "Supprimer" })) {
     st().select(nextFocus ? [nextFocus] : [], nextFocus);
   }
 }
@@ -130,4 +140,63 @@ export function countDescendants(ids: string[]): number {
   };
   ids.forEach(walk);
   return n;
+}
+
+function subtreeIds(s: ProjectSnapshot, id: string): Set<string> {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const t of s.tasks) if (t.parentId && out.has(t.parentId) && !out.has(t.id)) {
+      out.add(t.id);
+      grew = true;
+    }
+  }
+  return out;
+}
+
+// ---- Achats --------------------------------------------------------------------
+
+/**
+ * Nouvel achat sous une tâche (ou au niveau du projet si `taskId` est nul).
+ * Date proposée : début de la tâche parente, sinon aujourd'hui. Le panneau de saisie s'ouvre.
+ */
+export function createPurchase(taskId: string | null, fields: { name?: string; amount?: number } = {}): string | null {
+  const s = snap();
+  const parent = taskId ? task(taskId) : null;
+  const today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const id = newId();
+  const ops: Op[] = [{ op: "purchase.create", purchase: { id, taskId, name: fields.name ?? "", amount: fields.amount ?? 0, date: parent?.start ? parent.start.slice(0, 10) : iso } }];
+  if (taskId && s.mindmap.find((m) => m.taskId === taskId)?.collapsed) ops.push({ op: "mindmap.update", taskId, patch: { collapsed: false } });
+  if (!st().dispatch(ops, { label: "Nouvel achat" })) return null;
+  st().select([purchaseNodeId(id)], purchaseNodeId(id));
+  st().openPurchase(id);
+  return id;
+}
+
+export function deletePurchases(ids: string[]) {
+  if (!ids.length) return;
+  const s = snap();
+  const first = s.purchases.find((p) => p.id === ids[0]);
+  if (st().dispatch(ids.map((id) => ({ op: "purchase.delete" as const, id })), { label: ids.length > 1 ? "Supprimer les achats" : "Supprimer l'achat" })) {
+    const focus = first?.taskId ?? null;
+    st().select(focus ? [focus] : [], focus);
+    if (ids.includes(st().openPurchaseId ?? "")) st().openPurchase(null);
+  }
+}
+
+export function duplicatePurchases(ids: string[]) {
+  const s = snap();
+  const ops: Op[] = [];
+  const created: string[] = [];
+  for (const pid of ids) {
+    const p = s.purchases.find((x) => x.id === pid);
+    if (!p) continue;
+    const id = newId();
+    const { id: _old, ...fields } = p;
+    ops.push({ op: "purchase.create", purchase: { ...fields, id, order: p.order + 0.5, status: "PLANNED", reference: "" } });
+    created.push(purchaseNodeId(id));
+  }
+  if (ops.length && st().dispatch(ops, { label: "Dupliquer l'achat" })) st().select(created, created[0]!);
 }

@@ -12,6 +12,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   foreignKey,
   doublePrecision,
   index,
@@ -36,6 +37,7 @@ export const dependencyTypeEnum = pgEnum("dependency_type", ["FS", "SS", "FF", "
 export const statusCategoryEnum = pgEnum("status_category", ["TODO", "IN_PROGRESS", "WAITING", "BLOCKED", "REVIEW", "DONE", "CANCELLED"]);
 export const resourceTypeEnum = pgEnum("resource_type", ["WORK", "MATERIAL", "EQUIPMENT", "CONTRACTOR"]);
 export const riskStatusEnum = pgEnum("risk_status", ["OPEN", "MONITORING", "MITIGATED", "CLOSED"]);
+export const purchaseStatusEnum = pgEnum("purchase_status", ["PLANNED", "ORDERED", "RECEIVED", "INVOICED"]);
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -138,6 +140,8 @@ export const projects = pgTable(
     calendarId: uuid("calendar_id").notNull().references(() => calendars.id),
     color: text("color").notNull().default("#3434E8"),
     budget: numeric("budget", { precision: 14, scale: 2 }),
+    /** Budget initial des achats (commandes matériel), comparé aux achats saisis. */
+    purchaseBudget: numeric("purchase_budget", { precision: 14, scale: 2 }),
     currency: text("currency").notNull().default("EUR"),
     archived: boolean("archived").notNull().default(false),
     isTemplate: boolean("is_template").notNull().default(false),
@@ -248,6 +252,32 @@ export const mindmapNodes = pgTable(
     y: doublePrecision("y"),
   },
   (t) => [index("mindmap_nodes_project").on(t.projectId)],
+);
+
+/**
+ * Achats (commandes matériel, sous-traitance…) rattachés à une tâche (leur « N+1 » dans le Mind Map)
+ * ou directement au projet (task_id nul). Ils n'influencent pas le planning.
+ */
+export const purchases = pgTable(
+  "purchases",
+  {
+    id: id(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    order: doublePrecision("order").notNull().default(0),
+    name: text("name").notNull().default(""),
+    /** Montant HT dans la devise du projet. */
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+    /** Date de la dépense (AAAA-MM-JJ). */
+    date: date("date", { mode: "string" }),
+    reference: text("reference").notNull().default(""),
+    supplier: text("supplier").notNull().default(""),
+    status: purchaseStatusEnum("status").notNull().default("PLANNED"),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("purchases_project").on(t.projectId), index("purchases_task").on(t.taskId)],
 );
 
 export const taskDependencies = pgTable(

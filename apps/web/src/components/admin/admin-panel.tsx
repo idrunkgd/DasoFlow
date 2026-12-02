@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarDays, History, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { CalendarDays, History, KeyRound, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useUI } from "@/components/providers";
 import { cn } from "@/lib/utils";
 
 interface U {
@@ -23,7 +24,24 @@ interface Cal {
   exceptions: { id: string; name: string; start: string; end: string; working: boolean }[];
 }
 
-const ROLES: Record<string, string> = { ADMIN: "Administrateur", PM: "Chef de projet", TEAM_LEADER: "Team Leader", COLLABORATOR: "Collaborateur", VIEWER: "Lecteur", EXTERNAL: "Client externe" };
+/** Les deux groupes proposés par défaut. */
+const GROUPS: Record<string, string> = { PM: "Utilisateur", ADMIN: "Administrateur" };
+/** Rôles d'organisation avancés (mode expert ou comptes existants). */
+const ADVANCED: Record<string, string> = { TEAM_LEADER: "Team Leader (avancé)", COLLABORATOR: "Collaborateur (avancé)", VIEWER: "Lecteur (avancé)", EXTERNAL: "Client externe (avancé)" };
+const EMPTY = { email: "", name: "", role: "PM", password: "", clientId: "" };
+
+function RoleSelect({ value, onChange, advanced, disabled, label, small }: { value: string; onChange: (r: string) => void; advanced: boolean; disabled?: boolean; label: string; small?: boolean }) {
+  const opts = advanced ? { ...GROUPS, ...ADVANCED } : GROUPS;
+  return (
+    <select className={cn("input", small && "h-7")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      {Object.entries(opts).map(([k, v]) => (
+        <option key={k} value={k}>
+          {v}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 async function call(url: string, method: string, body: unknown) {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -37,7 +55,11 @@ async function call(url: string, method: string, body: unknown) {
 export function AdminPanel({ me, users, clients, calendars, logs }: { me: string; users: U[]; clients: { id: string; name: string }[]; calendars: Cal[]; logs: { id: string; action: string; entity: string; createdAt: string; userName: string | null; projectCode: string | null }[] }) {
   const router = useRouter();
   const [tab, setTab] = useState<"users" | "calendars" | "audit">("users");
-  const [nu, setNu] = useState({ email: "", name: "", role: "COLLABORATOR", password: "", clientId: "" });
+  const { expert } = useUI();
+  const [nu, setNu] = useState(EMPTY);
+  const [pwFor, setPwFor] = useState<string | null>(null);
+  const [pw, setPw] = useState("");
+  const [calName, setCalName] = useState("");
   const [calId, setCalId] = useState(calendars.find((c) => c.isDefault)?.id ?? calendars[0]?.id ?? "");
   const [ex, setEx] = useState({ name: "", start: "", end: "", working: false });
   const cal = calendars.find((c) => c.id === calId);
@@ -48,7 +70,7 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
         <h1 className="font-semibold text-[14px] mr-4">Administration</h1>
         {(
           [
-            ["users", "Utilisateurs", Users],
+            ["users", "Comptes", Users],
             ["calendars", "Calendriers", CalendarDays],
             ["audit", "Journal d'audit", History],
           ] as const
@@ -63,44 +85,60 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
           <div className="space-y-4 max-w-[1100px]">
             <section className="panel p-3">
               <h2 className="font-semibold mb-2 flex items-center gap-2">
-                <UserPlus className="size-4" /> Nouvel utilisateur
+                <UserPlus className="size-4" /> Nouveau compte
               </h2>
-              <div className="grid grid-cols-[1.4fr_1fr_160px_160px_1fr_auto] gap-2">
-                <input className="input" placeholder="E-mail" type="email" value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} />
-                <input className="input" placeholder="Nom" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} />
-                <select className="input" value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>
-                  {Object.entries(ROLES).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <select className="input" value={nu.clientId} disabled={nu.role !== "EXTERNAL"} onChange={(e) => setNu({ ...nu, clientId: e.target.value })}>
-                  <option value="">Client…</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <input className="input" placeholder="Mot de passe initial (10+ car.)" type="password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
-                <button
-                  className="btn-primary"
-                  onClick={async () => {
-                    if (await call("/api/admin/users", "POST", { ...nu, clientId: nu.clientId || null })) {
-                      setNu({ email: "", name: "", role: "COLLABORATOR", password: "", clientId: "" });
-                      router.refresh();
-                    }
-                  }}
-                >
+              <form
+                className="grid grid-cols-[1.4fr_1fr_170px_1fr_auto] gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (await call("/api/admin/users", "POST", { ...nu, clientId: nu.clientId || null })) {
+                    toast.success(`Compte créé pour ${nu.name}. Communiquez-lui son e-mail et son mot de passe initial.`);
+                    setNu(EMPTY);
+                    router.refresh();
+                  }
+                }}
+              >
+                <input className="input" placeholder="E-mail" type="email" required value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} aria-label="E-mail" />
+                <input className="input" placeholder="Nom et prénom" required value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} aria-label="Nom" />
+                <RoleSelect value={nu.role} onChange={(role) => setNu({ ...nu, role })} advanced={expert} label="Groupe" />
+                <input className="input" placeholder="Mot de passe initial (10+ car., lettres et chiffres)" type="text" autoComplete="off" required value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} aria-label="Mot de passe initial" />
+                <button className="btn-primary" type="submit">
                   Créer
                 </button>
+                {nu.role === "EXTERNAL" && (
+                  <select className="input col-span-2" value={nu.clientId} onChange={(e) => setNu({ ...nu, clientId: e.target.value })} aria-label="Client">
+                    <option value="">Client rattaché…</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </form>
+              <div className="mt-3 grid grid-cols-2 gap-3 text-[12px]">
+                <div className="rounded-md bg-surface-2 p-2.5">
+                  <div className="font-semibold mb-1">Utilisateur</div>
+                  <ul className="list-disc pl-4 text-fg-2 space-y-0.5">
+                    <li>Voit tous les projets et y travaille : tâches, planning, Mind Map, achats, Kanban</li>
+                    <li>Crée ses projets et en gère les paramètres et le budget</li>
+                    <li>Ne gère ni les comptes, ni le pool de ressources, ni les calendriers</li>
+                  </ul>
+                </div>
+                <div className="rounded-md bg-surface-2 p-2.5">
+                  <div className="font-semibold mb-1">Administrateur</div>
+                  <ul className="list-disc pl-4 text-fg-2 space-y-0.5">
+                    <li>Tous les droits sur tous les projets, y compris budget, membres et archivage</li>
+                    <li>Crée et désactive les comptes, réinitialise les mots de passe</li>
+                    <li>Gère le pool de ressources, les calendriers et le journal d&apos;audit</li>
+                  </ul>
+                </div>
               </div>
             </section>
             <table className="w-full panel text-[12.5px] border-separate border-spacing-0 overflow-hidden">
               <thead>
                 <tr className="text-left text-[11px] text-muted">
-                  {["Nom", "E-mail", "Rôle", "Client", "Dernière connexion", "Actif", ""].map((h, i) => (
+                  {["Nom", "E-mail", "Groupe", "Dernière connexion", "Actif", ""].map((h, i) => (
                     <th key={i} className="font-semibold px-3 h-8 border-b border-line">
                       {h}
                     </th>
@@ -109,33 +147,61 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
               </thead>
               <tbody>
                 {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="px-3 h-10 border-b border-line/70 font-medium">{u.name}</td>
-                    <td className="px-3 border-b border-line/70 text-fg-2">{u.email}</td>
-                    <td className="px-3 border-b border-line/70">
-                      <select className="input h-7" value={u.role} disabled={u.id === me} onChange={async (e) => (await call("/api/admin/users", "PATCH", { id: u.id, role: e.target.value })) && router.refresh()}>
-                        {Object.entries(ROLES).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
+                  <tr key={u.id} className={cn(!u.active && "opacity-50")}>
+                    <td className="px-3 h-10 border-b border-line/70 font-medium">
+                      {u.name}
+                      {u.id === me && <span className="ml-1.5 text-[10.5px] text-muted">(vous)</span>}
                     </td>
-                    <td className="px-3 border-b border-line/70 text-fg-2">{clients.find((c) => c.id === u.clientId)?.name ?? ""}</td>
-                    <td className="px-3 border-b border-line/70 text-fg-2 tabular">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString("fr-BE") : "—"}</td>
-                    <td className="px-3 border-b border-line/70">
-                      <input type="checkbox" checked={u.active} disabled={u.id === me} onChange={async (e) => (await call("/api/admin/users", "PATCH", { id: u.id, active: e.target.checked })) && router.refresh()} />
+                    <td className="px-3 border-b border-line/70 text-fg-2">
+                      {u.email}
+                      {u.clientId && <span className="block text-[11px] text-muted">{clients.find((c) => c.id === u.clientId)?.name}</span>}
                     </td>
                     <td className="px-3 border-b border-line/70">
-                      <button
-                        className="btn-ghost h-6"
-                        onClick={async () => {
-                          const pw = window.prompt(`Nouveau mot de passe pour ${u.name} (10 caractères min., lettres et chiffres)`);
-                          if (pw && (await call("/api/admin/users", "PATCH", { id: u.id, password: pw }))) toast.success("Mot de passe modifié, sessions révoquées");
-                        }}
-                      >
-                        Réinitialiser le mot de passe
-                      </button>
+                      <RoleSelect
+                        value={u.role}
+                        advanced={expert || !GROUPS[u.role]}
+                        disabled={u.id === me}
+                        label={`Groupe de ${u.name}`}
+                        small
+                        onChange={async (role) => (await call("/api/admin/users", "PATCH", { id: u.id, role })) && router.refresh()}
+                      />
+                    </td>
+                    <td className="px-3 border-b border-line/70 text-fg-2 tabular">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString("fr-BE") : "jamais"}</td>
+                    <td className="px-3 border-b border-line/70">
+                      <input type="checkbox" aria-label={`Compte actif : ${u.name}`} checked={u.active} disabled={u.id === me} onChange={async (e) => (await call("/api/admin/users", "PATCH", { id: u.id, active: e.target.checked })) && router.refresh()} />
+                    </td>
+                    <td className="px-3 border-b border-line/70 text-right">
+                      {pwFor === u.id ? (
+                        <form
+                          className="inline-flex items-center gap-1.5"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (await call("/api/admin/users", "PATCH", { id: u.id, password: pw })) {
+                              toast.success("Mot de passe modifié, sessions de ce compte fermées");
+                              setPwFor(null);
+                              setPw("");
+                            }
+                          }}
+                        >
+                          <input className="input h-7 w-[220px]" autoFocus type="text" autoComplete="off" placeholder="Nouveau mot de passe (10+ car.)" value={pw} onChange={(e) => setPw(e.target.value)} aria-label={`Nouveau mot de passe pour ${u.name}`} />
+                          <button className="btn-primary h-7" type="submit" disabled={!pw}>
+                            OK
+                          </button>
+                          <button className="btn-ghost h-7" type="button" onClick={() => setPwFor(null)}>
+                            Annuler
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          className="btn-ghost h-6"
+                          onClick={() => {
+                            setPwFor(u.id);
+                            setPw("");
+                          }}
+                        >
+                          <KeyRound className="size-3.5" /> Réinitialiser le mot de passe
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -152,15 +218,21 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
                   {c.name} {c.isDefault && <span className="text-[10.5px] text-muted">(défaut)</span>}
                 </button>
               ))}
-              <button
-                className="btn-ghost w-full justify-start"
-                onClick={async () => {
-                  const name = window.prompt("Nom du calendrier (ex. ressource, équipe de nuit)");
-                  if (name && (await call("/api/calendars", "POST", { action: "createCalendar", name, baseId: calendars.find((c) => c.isDefault)?.id ?? null }))) router.refresh();
+              <form
+                className="flex gap-1 pt-1"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (calName.trim() && (await call("/api/calendars", "POST", { action: "createCalendar", name: calName.trim(), baseId: calendars.find((c) => c.isDefault)?.id ?? null }))) {
+                    setCalName("");
+                    router.refresh();
+                  }
                 }}
               >
-                <Plus className="size-3.5" /> Nouveau calendrier (basé sur le défaut)
-              </button>
+                <input className="input h-7 flex-1 min-w-0" placeholder="Nouveau calendrier…" value={calName} onChange={(e) => setCalName(e.target.value)} aria-label="Nom du nouveau calendrier" />
+                <button className="btn-icon" type="submit" aria-label="Créer le calendrier" disabled={!calName.trim()}>
+                  <Plus className="size-3.5" />
+                </button>
+              </form>
             </div>
             {cal && (
               <section className="panel p-3">

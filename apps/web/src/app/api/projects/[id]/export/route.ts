@@ -3,14 +3,21 @@ import { requireUser } from "@/server/auth";
 import { projectAccess } from "@/server/permissions";
 import { loadSnapshot } from "@/server/project-store";
 import { toCsv, toMspdi, toOpml } from "@/lib/interop";
+import { PURCHASE_STATUS } from "@/lib/model";
 import { formatPredecessors } from "@dasoflow/engine";
 
 /** Export : json | csv | xml (MS Project) | opml | xlsx */
 export const GET = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const user = await requireUser();
-  await projectAccess(user, id);
+  const access = await projectAccess(user, id);
   const snap = await loadSnapshot(id);
+  // Clients externes : ni achats ni budgets.
+  if (access.role === "EXTERNAL") {
+    snap.purchases = [];
+    snap.project.budget = null;
+    snap.project.purchaseBudget = null;
+  }
   const format = new URL(req.url).searchParams.get("format") ?? "json";
   const base = `${snap.project.code}-${new Date().toISOString().slice(0, 10)}`.replace(/[^\w.-]+/g, "_");
   const num = new Map(snap.tasks.map((t) => [t.id, t.num]));
@@ -24,7 +31,106 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
   const file = (body: BodyInit, type: string, ext: string) =>
     new Response(body, { headers: { "Content-Type": type, "Content-Disposition": `attachment; filename="${base}.${ext}"` } });
 
+  const taskById = new Map(snap.tasks.map((t) => [t.id, t]));
+  const lotOf = (tid: string | null) => {
+    let t = tid ? taskById.get(tid) : undefined;
+    while (t?.parentId) t = taskById.get(t.parentId);
+    return t ? `${t.wbs} ${t.name}` : "Projet";
+  };
+  const statusLabel = (v: string) => PURCHASE_STATUS.find((s) => s.v === v)?.label ?? v;
+  const sortedPurchases = [...snap.purchases].sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.order - b.order);
+
   switch (format) {
+    case "purchases-csv": {
+      const esc = (v: string | number) => {
+        const s = String(v);
+        return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [
+        ["Date", "Libellé", "Fournisseur", "Référence", "WBS", "Tâche", "Lot", "Statut", "Montant HT"].join(";"),
+        ...sortedPurchases.map((p) => {
+          const t = p.taskId ? taskById.get(p.taskId) : undefined;
+          return [p.date ?? "", p.name, p.supplier, p.reference, t?.wbs ?? "", t?.name ?? "Projet", lotOf(p.taskId), statusLabel(p.status), p.amount.toFixed(2).replace(".", ",")].map(esc).join(";");
+        }),
+      ];
+      // BOM UTF-8 + séparateur « ; » : ouverture directe dans Excel (paramètres belges/français).
+      return new Response(`\ufeff${lines.join("\r\n")}`, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${base}-achats.csv"` } });
+    }
+    case "purchases-xlsx": {
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = "DasoFlow";
+      const money = '#,##0.00 "€"';
+      const head = (ws: import("exceljs").Worksheet) => {
+        ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+        ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF202037" } };
+      };
+      const ws = wb.addWorksheet("Achats", { views: [{ state: "frozen", ySplit: 1 }] });
+      ws.columns = [
+        { header: "Date", key: "date", width: 12 },
+        { header: "Libellé", key: "name", width: 40 },
+        { header: "Fournisseur", key: "supplier", width: 24 },
+        { header: "Référence", key: "reference", width: 18 },
+        { header: "WBS", key: "wbs", width: 8 },
+        { header: "Tâche", key: "task", width: 34 },
+        { header: "Lot", key: "lot", width: 30 },
+        { header: "Statut", key: "status", width: 12 },
+        { header: "Montant HT", key: "amount", width: 15 },
+        { header: "Cumul", key: "cum", width: 15 },
+      ];
+      sortedPurchases.forEach((p, i) => {
+        const t = p.taskId ? taskById.get(p.taskId) : undefined;
+        const r = i + 2;
+        ws.addRow({
+          date: p.date ? new Date(`${p.date}T12:00:00Z`) : null,
+          name: p.name,
+          supplier: p.supplier,
+          reference: p.reference,
+          wbs: t?.wbs ?? "",
+          task: t?.name ?? "Projet",
+          lot: lotOf(p.taskId),
+          status: statusLabel(p.status),
+          amount: p.amount,
+          cum: { formula: r === 2 ? `I${r}` : `J${r - 1}+I${r}` },
+        });
+      });
+      const last = sortedPurchases.length + 1;
+      const totalRow = ws.addRow({ name: "Total", amount: { formula: sortedPurchases.length ? `SUM(I2:I${last})` : "0" } });
+      totalRow.font = { bold: true };
+      ws.getColumn("date").numFmt = "dd/mm/yyyy";
+      ws.getColumn("amount").numFmt = money;
+      ws.getColumn("cum").numFmt = money;
+      ws.autoFilter = { from: "A1", to: `J${last}` };
+      head(ws);
+
+      const sum = wb.addWorksheet("Synthèse");
+      sum.columns = [{ header: "Indicateur", key: "k", width: 40 }, { header: "Montant", key: "v", width: 18 }];
+      const committed = ["Commandé", "Reçu", "Facturé"].map((s) => `SUMIF(Achats!H2:H${last},"${s}",Achats!I2:I${last})`).join("+");
+      sum.addRow({ k: `Projet ${snap.project.code} — ${snap.project.name}`, v: null });
+      sum.addRow({ k: "Budget achats", v: snap.project.purchaseBudget });
+      sum.addRow({ k: "Total des achats saisis", v: { formula: sortedPurchases.length ? `SUM(Achats!I2:I${last})` : "0" } });
+      sum.addRow({ k: "Engagé (commandé, reçu, facturé)", v: { formula: sortedPurchases.length ? committed : "0" } });
+      sum.addRow({ k: "Prévu", v: { formula: "B4-B5" } });
+      sum.addRow({ k: "Reste disponible (négatif = dépassement)", v: snap.project.purchaseBudget === null ? null : { formula: "B3-B4" } });
+      for (let r = 3; r <= 7; r++) sum.getCell(`B${r}`).numFmt = money;
+      sum.getRow(2).font = { bold: true };
+      head(sum);
+      const byMonth = new Map<string, number>();
+      for (const p of sortedPurchases) if (p.date) byMonth.set(p.date.slice(0, 7), (byMonth.get(p.date.slice(0, 7)) ?? 0) + p.amount);
+      if (byMonth.size) {
+        sum.addRow({});
+        const h = sum.addRow({ k: "Mois", v: "Dépenses" });
+        h.font = { bold: true };
+        for (const [m, v] of [...byMonth.entries()].sort()) {
+          const row = sum.addRow({ k: m, v });
+          row.getCell(2).numFmt = money;
+        }
+      }
+      const buf = await wb.xlsx.writeBuffer();
+      return new Response(new Uint8Array(buf as ArrayBuffer), {
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${base}-achats.xlsx"` },
+      });
+    }
     case "csv":
       return file(toCsv(snap, preds, res), "text/csv; charset=utf-8", "csv");
     case "xml":

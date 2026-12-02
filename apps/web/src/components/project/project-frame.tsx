@@ -17,6 +17,7 @@ import {
   Redo2,
   Settings,
   ShieldAlert,
+  ShoppingCart,
   Undo2,
   Users,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { useUI } from "@/components/providers";
 import { useProject } from "@/lib/client/store";
 import type { MessageKey } from "@/lib/i18n";
 import { cn, formatWall } from "@/lib/utils";
+import { PurchasePanel } from "./purchase-panel";
 import { TaskPanel } from "./task-panel";
 
 const TABS: { seg: string; key: MessageKey; icon: typeof List; expert?: boolean }[] = [
@@ -35,6 +37,7 @@ const TABS: { seg: string; key: MessageKey; icon: typeof List; expert?: boolean 
   { seg: "gantt", key: "view.gantt", icon: GitBranch },
   { seg: "list", key: "view.list", icon: List, expert: true },
   { seg: "kanban", key: "view.kanban", icon: Kanban },
+  { seg: "purchases", key: "view.purchases", icon: ShoppingCart },
   { seg: "calendar", key: "view.calendar", icon: CalendarRange, expert: true },
   { seg: "resources", key: "view.resources", icon: Users, expert: true },
   { seg: "risks", key: "view.risks", icon: ShieldAlert, expert: true },
@@ -192,6 +195,7 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
           )}
         </div>
         {snap && <TaskPanel />}
+        {snap && <PurchasePanel />}
         {(seg === "gantt" || seg === "mindmap") && (
           <button
             className="no-print btn-outline absolute right-3 bottom-3 z-20 shadow-sm"

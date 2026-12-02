@@ -38,6 +38,8 @@ interface ProjectStore {
   /** Texte initial quand l'édition démarre par une saisie directe. */
   editSeed: string | null;
   openTaskId: string | null;
+  /** Achat ouvert dans le panneau latéral. */
+  openPurchaseId: string | null;
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
   clipboard: ClipboardBranch | null;
@@ -53,11 +55,18 @@ interface ProjectStore {
   select: (ids: string[], focus?: string | null) => void;
   setEditing: (id: string | null, seed?: string | null) => void;
   openTask: (id: string | null) => void;
+  openPurchase: (id: string | null) => void;
   setFilter: (f: string) => void;
   copyBranches: (ids: string[]) => void;
   pasteBranches: (targetParentId: string | null, afterOrder: number) => string[];
   can: (c: Capability) => boolean;
 }
+
+/** Identifiant des nœuds « achat » dans les vues (Mind Map, sélection partagée). */
+export const PURCHASE_NODE = "p:";
+export const purchaseNodeId = (id: string) => `${PURCHASE_NODE}${id}`;
+export const isPurchaseNode = (nodeId: string) => nodeId.startsWith(PURCHASE_NODE);
+export const purchaseIdOf = (nodeId: string) => nodeId.slice(PURCHASE_NODE.length);
 
 const clientId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
 
@@ -138,6 +147,7 @@ export const useProject = create<ProjectStore>((set, get) => {
     editingId: null,
     editSeed: null,
     openTaskId: null,
+    openPurchaseId: null,
     undoStack: [],
     redoStack: [],
     clipboard: null,
@@ -145,7 +155,7 @@ export const useProject = create<ProjectStore>((set, get) => {
 
     load: async (projectId) => {
       if (get().projectId === projectId && get().snap) return;
-      set({ projectId, snap: null, base: null, loadError: null, selection: [], focusId: null, undoStack: [], redoStack: [], pending: [], openTaskId: null });
+      set({ projectId, snap: null, base: null, loadError: null, selection: [], focusId: null, undoStack: [], redoStack: [], pending: [], openTaskId: null, openPurchaseId: null });
       const res = await fetch(`/api/projects/${projectId}`);
       if (!res.ok) {
         const d = (await res.json().catch(() => ({}))) as { error?: string };
@@ -184,7 +194,7 @@ export const useProject = create<ProjectStore>((set, get) => {
         toast.error(e instanceof OpError || e instanceof Error ? e.message : "Opération impossible");
         return false;
       }
-      const ids = new Set(next.tasks.map((t) => t.id));
+      const ids = new Set([...next.tasks.map((t) => t.id), ...next.purchases.map((p) => purchaseNodeId(p.id))]);
       set({
         snap: next,
         pending: [...s.pending, ops],
@@ -215,7 +225,8 @@ export const useProject = create<ProjectStore>((set, get) => {
 
     select: (ids, focus) => set({ selection: ids, focusId: focus === undefined ? (ids[ids.length - 1] ?? null) : focus }),
     setEditing: (id, seed = null) => set({ editingId: id, editSeed: seed }),
-    openTask: (id) => set({ openTaskId: id }),
+    openTask: (id) => set(id ? { openTaskId: id, openPurchaseId: null } : { openTaskId: null }),
+    openPurchase: (id) => set(id ? { openPurchaseId: id, openTaskId: null } : { openPurchaseId: null }),
     setFilter: (f) => set({ filter: f }),
 
     copyBranches: (ids) => {

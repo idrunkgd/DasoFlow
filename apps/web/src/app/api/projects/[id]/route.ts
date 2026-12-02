@@ -18,6 +18,8 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
   if (access.role === "EXTERNAL") {
     snapshot.resources = snapshot.resources.map((r) => ({ ...r, costPerHour: null }));
     snapshot.project.budget = null;
+    snapshot.project.purchaseBudget = null;
+    snapshot.purchases = [];
     snapshot.tasks = snapshot.tasks.map((t) => ({ ...t, cost: 0, fixedCost: 0 }));
   }
   return NextResponse.json({ snapshot, role: access.role, capabilities: (["read", "track", "plan", "manage"] as const).filter((c) => access.can(c)) });
@@ -35,6 +37,7 @@ const Patch = z.object({
   archived: z.boolean().optional(),
   isTemplate: z.boolean().optional(),
   budget: z.number().nonnegative().nullable().optional(),
+  purchaseBudget: z.number().nonnegative().max(1e12).nullable().optional(),
   calendarId: z.string().uuid().optional(),
 });
 
@@ -45,7 +48,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const access = await projectAccess(user, id);
   requireCap(access, "manage");
   const body = Patch.parse(await req.json());
-  const { startDate, statusDate, budget, ...rest } = body;
+  const { startDate, statusDate, budget, purchaseBudget, ...rest } = body;
   await db
     .update(schema.projects)
     .set({
@@ -53,6 +56,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
       ...(startDate ? { startDate: toDbWall(startDate.length === 10 ? `${startDate}T08:00` : startDate)! } : {}),
       ...(statusDate !== undefined ? { statusDate: statusDate ? toDbWall(`${statusDate}T17:00`) : null } : {}),
       ...(budget !== undefined ? { budget: budget === null ? null : String(budget) } : {}),
+      ...(purchaseBudget !== undefined ? { purchaseBudget: purchaseBudget === null ? null : purchaseBudget.toFixed(2) } : {}),
       updatedAt: new Date(),
     })
     .where(eq(schema.projects.id, id));

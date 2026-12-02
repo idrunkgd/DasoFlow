@@ -30,7 +30,7 @@ export async function listProjects(user: SessionUser, opts: { includeArchived?: 
   const p = schema.projects;
   const conds = [eq(p.orgId, user.orgId), eq(p.isTemplate, !!opts.templates)];
   if (!opts.includeArchived) conds.push(eq(p.archived, false));
-  if (user.role !== "ADMIN") {
+  if (user.role !== "ADMIN" && user.role !== "PM") {
     const memberOf = db.select({ id: schema.projectMembers.projectId }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, user.id));
     conds.push(or(inArray(p.id, memberOf), eq(p.managerId, user.id))!);
     if (user.role === "EXTERNAL") conds.push(user.clientId ? eq(p.clientId, user.clientId) : sql`false`);

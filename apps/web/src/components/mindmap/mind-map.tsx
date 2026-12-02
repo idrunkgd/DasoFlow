@@ -27,6 +27,7 @@ import {
   Palette,
   Rows3,
   Search,
+  ShoppingCart,
   Sparkles,
   ZoomIn,
   ZoomOut,
@@ -34,10 +35,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
-import { countDescendants, createChild, createSibling, deleteTasks, duplicate, outdent, rename } from "@/lib/client/commands";
+import { countDescendants, createChild, createPurchase, createSibling, deleteTasks, duplicate, duplicatePurchases, outdent, rename } from "@/lib/client/commands";
 import { isLate } from "@/lib/client/fields";
-import { orderAfter, useProject } from "@/lib/client/store";
-import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
+import { isPurchaseNode, orderAfter, purchaseIdOf, purchaseNodeId, useProject } from "@/lib/client/store";
+import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type TaskDTO } from "@/lib/model";
+import { formatMoney, purchaseTotalsByTask, summarizePurchases } from "@/lib/purchases";
 import { subtree } from "@/lib/ops";
 import { cn, formatDays, formatWall } from "@/lib/utils";
 import { computeLayout, measureText, type MindLayout } from "./layout";
@@ -56,11 +58,17 @@ interface Visible {
   id: string;
   parentId: string | null;
   task: TaskDTO | null;
+  purchase?: PurchaseDTO;
   depth: number;
   color: string;
 }
 
-function visibleTree(snap: ProjectSnapshot): Visible[] {
+function visibleTree(snap: ProjectSnapshot, withPurchases: boolean): Visible[] {
+  const buys = new Map<string | null, PurchaseDTO[]>();
+  if (withPurchases) {
+    for (const p of snap.purchases) buys.set(p.taskId, [...(buys.get(p.taskId) ?? []), p]);
+    for (const l of buys.values()) l.sort((a, b) => a.order - b.order);
+  }
   const byParent = new Map<string | null, TaskDTO[]>();
   for (const t of snap.tasks) {
     const l = byParent.get(t.parentId) ?? [];
@@ -76,6 +84,11 @@ function visibleTree(snap: ProjectSnapshot): Visible[] {
       out.push({ id: t.id, parentId: pid ?? ROOT, task: t, depth, color });
       if (!mm.get(t.id)?.collapsed) walk(t.id, depth + 1, color);
     });
+    // Les achats suivent les sous-tâches de leur « N+1 ».
+    if (pid === null || !mm.get(pid)?.collapsed) {
+      const parentColor = pid ? (out.find((v) => v.id === pid)?.color ?? "var(--brand)") : "#F59E0B";
+      for (const p of buys.get(pid) ?? []) out.push({ id: purchaseNodeId(p.id), parentId: pid ?? ROOT, task: null, purchase: p, depth, color: parentColor });
+    }
   };
   walk(null, 1, null);
   return out;
@@ -109,6 +122,7 @@ function MindMapInner() {
   const [layout, setLayout] = useState<MindLayout>("horizontal");
   const [details, setDetails] = useState(false);
   const [showDeps, setShowDeps] = useState(false);
+  const [showPurchases, setShowPurchases] = useState(true);
   const [query, setQuery] = useState("");
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
   const [help, setHelp] = useState(false);
@@ -117,7 +131,8 @@ function MindMapInner() {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("df_mindmap_prefs") ?? "{}") as { layout?: MindLayout; details?: boolean; deps?: boolean };
+      const saved = JSON.parse(localStorage.getItem("df_mindmap_prefs") ?? "{}") as { layout?: MindLayout; details?: boolean; deps?: boolean; purchases?: boolean };
+      if (saved.purchases !== undefined) setShowPurchases(saved.purchases);
       if (saved.layout) setLayout(saved.layout);
       if (saved.details !== undefined) setDetails(saved.details);
       if (saved.deps !== undefined) setShowDeps(saved.deps);
@@ -127,41 +142,66 @@ function MindMapInner() {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem("df_mindmap_prefs", JSON.stringify({ layout, details, deps: showDeps }));
+      localStorage.setItem("df_mindmap_prefs", JSON.stringify({ layout, details, deps: showDeps, purchases: showPurchases }));
     } catch {
       /* ignore */
     }
-  }, [layout, details, showDeps]);
+  }, [layout, details, showDeps, showPurchases]);
 
-  const visible = useMemo(() => visibleTree(snap), [snap]);
+  const visible = useMemo(() => visibleTree(snap, showPurchases), [snap, showPurchases]);
   const childCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of snap.tasks) if (t.parentId) m.set(t.parentId, (m.get(t.parentId) ?? 0) + 1);
+    if (showPurchases) for (const p of snap.purchases) if (p.taskId) m.set(p.taskId, (m.get(p.taskId) ?? 0) + 1);
     return m;
-  }, [snap.tasks]);
+  }, [snap.tasks, snap.purchases, showPurchases]);
+  const currency = snap.project.currency;
+  const purchaseTotals = useMemo(() => purchaseTotalsByTask(snap.tasks, snap.purchases), [snap.tasks, snap.purchases]);
+  const purchaseSummary = useMemo(() => summarizePurchases(snap.purchases, snap.project.purchaseBudget), [snap.purchases, snap.project.purchaseBudget]);
   const mm = useMemo(() => new Map(snap.mindmap.map((m) => [m.taskId, m])), [snap.mindmap]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return new Set<string>();
-    return new Set(snap.tasks.filter((t) => t.name.toLowerCase().includes(q) || t.wbs === q || String(t.num) === q).map((t) => t.id));
-  }, [query, snap.tasks]);
+    return new Set([
+      ...snap.tasks.filter((t) => t.name.toLowerCase().includes(q) || t.wbs === q || String(t.num) === q).map((t) => t.id),
+      ...snap.purchases.filter((p) => `${p.name} ${p.supplier} ${p.reference}`.toLowerCase().includes(q)).map((p) => purchaseNodeId(p.id)),
+    ]);
+  }, [query, snap.tasks, snap.purchases]);
+
+  const rootTotal = () =>
+    snap.project.purchaseBudget !== null
+      ? `${formatMoney(purchaseSummary.total, currency, { compact: true })} / ${formatMoney(snap.project.purchaseBudget, currency, { compact: true })}`
+      : formatMoney(purchaseSummary.total, currency, { compact: true });
 
   const sizeOf = useCallback(
     (v: Visible) => {
-      if (!v.task) return { width: Math.max(140, measureText(snap.project.name, "600 14px 'DM Sans Variable', sans-serif") + 40), height: 40 };
+      if (v.purchase) {
+        const w = Math.min(200, measureText(v.purchase.name || "Nouvel achat", "500 12.5px 'DM Sans Variable', sans-serif")) + measureText(formatMoney(v.purchase.amount, currency), "600 12.5px 'DM Sans Variable', sans-serif") + 50;
+        const sub = [v.purchase.date ?? "", v.purchase.supplier, v.purchase.reference, "Commandé"].join(" · ");
+        return details ? { width: Math.max(w, measureText(sub, "400 10.5px 'DM Sans Variable', sans-serif") + 40), height: 46 } : { width: w, height: 31 };
+      }
+      const chip = details && purchaseTotals.get(v.task?.id ?? "") ? measureText(formatMoney(purchaseTotals.get(v.task!.id)!, currency, { compact: true })) + 30 : 0;
+      if (!v.task) {
+        const rootChip = details && snap.purchases.length ? measureText(rootTotal(), "600 11px 'DM Sans Variable', sans-serif") + 40 : 0;
+        return { width: Math.max(140, measureText(snap.project.name, "600 14px 'DM Sans Variable', sans-serif") + 40 + rootChip), height: 40 };
+      }
       const icon = mm.get(v.id)?.icon ? 18 : 0;
       const ms = v.task.isMilestone ? 16 : 0;
-      const base = Math.min(286, measureText(v.task.name || "Sans nom") + 26 + icon + ms + (v.task.critical ? 8 : 0));
+      const base = Math.min(286, measureText(v.task.name || "Sans nom") + 26 + icon + ms + (v.task.critical ? 8 : 0)) + chip;
       const labels = snap.taskLabels.some((l) => l.taskId === v.id) ? 8 : 0;
       return details ? { width: Math.max(base, 190), height: 50 + labels } : { width: Math.max(base, 70), height: 31 + labels };
     },
-    [details, mm, snap.project.name, snap.taskLabels],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [details, mm, snap.project.name, snap.taskLabels, purchaseTotals, currency, snap.purchases],
   );
 
   // Mise en page automatique (asynchrone, les résultats obsolètes sont ignorés).
   const layoutKey = useMemo(
-    () => visible.map((v) => `${v.id}:${v.parentId}:${v.task?.name ?? ""}:${v.task?.isMilestone ? 1 : 0}`).join("|") + `|${layout}|${details}`,
-    [visible, layout, details],
+    () =>
+      visible
+        .map((v) => (v.purchase ? `${v.id}:${v.parentId}:${v.purchase.name}:${v.purchase.amount}:${details ? `${v.purchase.supplier}${v.purchase.reference}${v.purchase.date}` : ""}` : `${v.id}:${v.parentId}:${v.task?.name ?? ""}:${v.task?.isMilestone ? 1 : 0}:${details ? (purchaseTotals.get(v.id) ?? "") : ""}`))
+        .join("|") + `|${layout}|${details}|${details ? purchaseSummary.total : ""}`,
+    [visible, layout, details, purchaseTotals, purchaseSummary.total],
   );
   useEffect(() => {
     const seq = ++layoutSeq.current;
@@ -201,6 +241,13 @@ function MindMapInner() {
     if (s.editingId !== id) return;
     s.setEditing(null);
     if (id === ROOT) return;
+    if (isPurchaseNode(id)) {
+      const pid = purchaseIdOf(id);
+      const cur = s.snap!.purchases.find((p) => p.id === pid);
+      if (cur && name.trim() !== cur.name) s.dispatch([{ op: "purchase.update", id: pid, patch: { name: name.trim() } }], { label: "Renommer l'achat" });
+      wrapRef.current?.focus();
+      return;
+    }
     const old = s.snap!.tasks.find((t) => t.id === id)?.name ?? "";
     rename(id, name.trim() || old || "Nouvelle tâche");
     if (then === "child") {
@@ -216,6 +263,7 @@ function MindMapInner() {
   const cancel = useCallback((id: string) => {
     const s = store.getState();
     s.setEditing(null);
+    if (isPurchaseNode(id)) return wrapRef.current?.focus();
     const t = s.snap!.tasks.find((x) => x.id === id);
     // Une tâche créée puis abandonnée sans nom est retirée.
     if (t && !t.name && countDescendants([id]) === 0) deleteTasks([id]);
@@ -230,6 +278,50 @@ function MindMapInner() {
   const nodes: Node[] = useMemo(
     () =>
       visible.map((v) => {
+        if (v.purchase) {
+          const p = v.purchase;
+          const st = PURCHASE_STATUS.find((x) => x.v === p.status)!;
+          const data: MindNodeData = {
+            label: p.name,
+            isRoot: false,
+            depth: v.depth,
+            color: v.color,
+            icon: null,
+            selected: sel.has(v.id),
+            focused: focusId === v.id,
+            editing: editingId === v.id,
+            collapsed: false,
+            childCount: 0,
+            match: matches.has(v.id),
+            details,
+            isMilestone: false,
+            critical: false,
+            late: false,
+            wbs: "",
+            meta: {},
+            layout,
+            onToggle: toggle,
+            purchase: {
+              amount: formatMoney(p.amount, currency),
+              supplier: p.supplier || undefined,
+              reference: p.reference || undefined,
+              date: p.date ? new Date(`${p.date}T12:00`).toLocaleDateString(locale === "en" ? "en-GB" : "fr-BE", { day: "2-digit", month: "2-digit", year: "2-digit" }) : undefined,
+              status: { label: st.label, color: st.color },
+            },
+          };
+          return {
+            id: v.id,
+            type: "mind",
+            position: positions.get(v.id) ?? positions.get(v.parentId ?? "") ?? { x: 0, y: 0 },
+            measured: measured.get(v.id),
+            initialWidth: sizeOf(v).width,
+            initialHeight: sizeOf(v).height,
+            data,
+            selected: sel.has(v.id),
+            draggable: store.getState().can("plan"),
+            connectable: false,
+          };
+        }
         const t = v.task;
         const who = t ? snap.assignments.filter((a) => a.taskId === t.id).map((a) => resById.get(a.resourceId)?.initials ?? "?") : [];
         const status = t?.statusId ? statusById.get(t.statusId) : undefined;
@@ -262,6 +354,8 @@ function MindMapInner() {
             : {},
           layout,
           onToggle: toggle,
+          purchasesTotal: details ? (t ? (purchaseTotals.get(t.id) ? formatMoney(purchaseTotals.get(t.id)!, currency, { compact: true }) : undefined) : snap.purchases.length || snap.project.purchaseBudget !== null ? rootTotal() : undefined) : undefined,
+          overBudget: !t && details && purchaseSummary.overBudget,
         };
         return {
           id: v.id,
@@ -276,7 +370,8 @@ function MindMapInner() {
           connectable: false,
         };
       }),
-    [visible, positions, measured, sizeOf, sel, focusId, editingId, details, layout, childCount, matches, mm, statusById, resById, labelById, snap, locale, toggle, store],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visible, positions, measured, sizeOf, sel, focusId, editingId, details, layout, childCount, matches, mm, statusById, resById, labelById, snap, locale, toggle, store, purchaseTotals, purchaseSummary, currency],
   );
 
   const edges: Edge[] = useMemo(() => {
@@ -288,7 +383,9 @@ function MindMapInner() {
         source: v.parentId!,
         target: v.id,
         type: layout === "radial" ? "straight" : "default",
-        style: { stroke: v.color, strokeWidth: v.depth === 1 ? 2.2 : 1.4, opacity: 0.75 },
+        style: v.purchase
+          ? { stroke: v.color, strokeWidth: 1.2, opacity: 0.7, strokeDasharray: "3 3" }
+          : { stroke: v.color, strokeWidth: v.depth === 1 ? 2.2 : 1.4, opacity: 0.75 },
         selectable: false,
       }));
     if (!showDeps) return tree;
@@ -327,6 +424,20 @@ function MindMapInner() {
     },
     [positions, rf, store],
   );
+
+  // Un nœud nouvellement sélectionné (ex. achat créé au clavier) est ramené dans la vue dès que sa position est connue.
+  const ensured = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusId || ensured.current === focusId) return;
+    const p = positions.get(focusId);
+    if (!p || !wrapRef.current) return;
+    ensured.current = focusId;
+    const vp = rf.getViewport();
+    const el = wrapRef.current.getBoundingClientRect();
+    const sx = p.x * vp.zoom + vp.x;
+    const sy = p.y * vp.zoom + vp.y;
+    if (sx < 20 || sy < 20 || sx > el.width - 240 || sy > el.height - 60) rf.setCenter(p.x + 80, p.y + 15, { zoom: vp.zoom, duration: 180 });
+  }, [focusId, positions, rf]);
 
   const navigate = useCallback(
     (dir: "left" | "right" | "up" | "down", additive: boolean) => {
@@ -377,8 +488,11 @@ function MindMapInner() {
       const mod = e.metaKey || e.ctrlKey;
       const focus = s.focusId;
       const plan = s.can("plan");
-      const realFocus = focus && focus !== ROOT ? focus : null;
+      const focusPurchase = focus && isPurchaseNode(focus) ? s.snap!.purchases.find((p) => p.id === purchaseIdOf(focus)) ?? null : null;
+      const realFocus = focus && focus !== ROOT && !focusPurchase ? focus : null;
       const selected = s.selection.filter((x) => x !== ROOT);
+      const selectedTasks = selected.filter((x) => !isPurchaseNode(x));
+      const selectedPurchases = selected.filter(isPurchaseNode).map(purchaseIdOf);
       const startEdit = (id: string | null, initial = "", selectAll = false) => {
         if (!id) return;
         s.setEditing(id);
@@ -387,6 +501,24 @@ function MindMapInner() {
 
 
       switch (true) {
+        // Alt+A (⌥A) : nouvel achat rattaché à la tâche sélectionnée (son « N+1 »).
+        case e.altKey && !mod && e.code === "KeyA": {
+          e.preventDefault();
+          if (!plan) return;
+          if (!showPurchases) setShowPurchases(true);
+          createPurchase(focusPurchase ? focusPurchase.taskId : realFocus);
+          return;
+        }
+        case e.key === "Enter" && !mod && !!focusPurchase: {
+          e.preventDefault();
+          if (plan) createPurchase(focusPurchase!.taskId);
+          return;
+        }
+        case e.key === "Tab" && !!focusPurchase: {
+          e.preventDefault();
+          toast.info("Un achat n'a pas de sous-éléments : sélectionnez une tâche pour lui ajouter un achat (Alt+A)");
+          return;
+        }
         case e.key === "Enter" && !mod: {
           e.preventDefault();
           if (!plan) return;
@@ -403,19 +535,20 @@ function MindMapInner() {
         }
         case e.key === "Tab" && e.shiftKey: {
           e.preventDefault();
-          if (plan && selected.length) outdent(selected);
+          if (plan && selectedTasks.length) outdent(selectedTasks);
           return;
         }
         case e.key === "F2": {
           e.preventDefault();
-          if (realFocus && plan) startEdit(realFocus, s.snap!.tasks.find((t) => t.id === realFocus)?.name ?? "", true);
+          if (focusPurchase && plan) startEdit(focus, focusPurchase.name, true);
+          else if (realFocus && plan) startEdit(realFocus, s.snap!.tasks.find((t) => t.id === realFocus)?.name ?? "", true);
           return;
         }
         case e.key === "Delete" || e.key === "Backspace": {
           e.preventDefault();
           if (!plan || !selected.length) return;
-          const n = countDescendants(selected);
-          if (n > 0 && !window.confirm(`Supprimer ${selected.length} tâche(s) et ${n} sous-tâche(s) ?`)) return;
+          const n = countDescendants(selectedTasks);
+          if (n > 0 && !window.confirm(`Supprimer ${selectedTasks.length} tâche(s) et ${n} sous-tâche(s) ?`)) return;
           deleteTasks(selected);
           return;
         }
@@ -432,14 +565,14 @@ function MindMapInner() {
         }
         case mod && e.key.toLowerCase() === "c": {
           e.preventDefault();
-          if (selected.length) s.copyBranches(selected);
+          if (selectedTasks.length) s.copyBranches(selectedTasks);
           return;
         }
         case mod && e.key.toLowerCase() === "x": {
           e.preventDefault();
-          if (selected.length && plan) {
-            s.copyBranches(selected);
-            deleteTasks(selected);
+          if (selectedTasks.length && plan) {
+            s.copyBranches(selectedTasks);
+            deleteTasks(selectedTasks);
           }
           return;
         }
@@ -452,7 +585,8 @@ function MindMapInner() {
         }
         case mod && e.key.toLowerCase() === "d": {
           e.preventDefault();
-          if (plan && selected.length) duplicate(selected);
+          if (plan && selectedTasks.length) duplicate(selectedTasks);
+          if (plan && selectedPurchases.length) duplicatePurchases(selectedPurchases);
           return;
         }
         case mod && e.key.toLowerCase() === "a": {
@@ -485,18 +619,19 @@ function MindMapInner() {
         }
         case e.key === "i" && mod: {
           e.preventDefault();
-          if (realFocus) s.openTask(realFocus);
+          if (focusPurchase) s.openPurchase(focusPurchase.id);
+          else if (realFocus) s.openTask(realFocus);
           return;
         }
-        case e.key.length === 1 && !mod && !e.altKey && !!realFocus && plan: {
+        case e.key.length === 1 && !mod && !e.altKey && !!(realFocus || focusPurchase) && plan: {
           // Saisie directe : commence l'édition comme dans XMind (le texte remplace le nom).
           // La touche n'est pas annulée : elle est saisie directement dans l'éditeur.
-          startEdit(realFocus, "");
+          startEdit(realFocus ?? focus, "");
           return;
         }
       }
     },
-    [navigate, toggle, visible, store, openEditor],
+    [navigate, toggle, visible, store, openEditor, showPurchases],
   );
 
   const onNodeClick: NodeMouseHandler = useCallback(
@@ -506,6 +641,8 @@ function MindMapInner() {
         const has = s.selection.includes(node.id);
         s.select(has ? s.selection.filter((x) => x !== node.id) : [...s.selection, node.id], node.id);
       } else s.select([node.id], node.id);
+      // Le panneau d'un achat ouvert suit la sélection.
+      if (s.openPurchaseId && isPurchaseNode(node.id)) s.openPurchase(purchaseIdOf(node.id));
       wrapRef.current?.focus();
     },
     [store],
@@ -513,6 +650,11 @@ function MindMapInner() {
   const onNodeDoubleClick: NodeMouseHandler = useCallback(
     (_e, node) => {
       const s = store.getState();
+      if (isPurchaseNode(node.id)) {
+        s.select([node.id], node.id);
+        s.openPurchase(purchaseIdOf(node.id));
+        return;
+      }
       if (!s.can("plan") || node.id === ROOT) return;
       s.select([node.id], node.id);
       s.setEditing(node.id);
@@ -531,10 +673,21 @@ function MindMapInner() {
       setDragPreview(null);
       const s = store.getState();
       const hit = rf.getIntersectingNodes(node).filter((n) => n.id !== node.id);
-      const target = hit[0]?.id;
+      let target = hit[0]?.id;
       if (!target) return; // retour à la position calculée
-      const moving = s.selection.includes(node.id) ? s.selection.filter((x) => x !== ROOT) : [node.id];
+      // Déposer sur un achat revient à déposer sur sa tâche.
+      if (isPurchaseNode(target)) target = s.snap!.purchases.find((p) => p.id === purchaseIdOf(target!))?.taskId ?? ROOT;
+      const all = s.selection.includes(node.id) ? s.selection.filter((x) => x !== ROOT) : [node.id];
       const parentId = target === ROOT ? null : target;
+      const purchaseMoves = all.filter(isPurchaseNode).map(purchaseIdOf);
+      const moving = all.filter((x) => !isPurchaseNode(x));
+      if (purchaseMoves.length && !moving.length) {
+        s.dispatch(
+          purchaseMoves.map((id) => ({ op: "purchase.update" as const, id, patch: { taskId: parentId } })),
+          { label: "Rattacher l'achat" },
+        );
+        return;
+      }
       for (const id of moving) {
         if (parentId && subtree(s.snap!, id).has(parentId)) {
           toast.error("Impossible de déplacer une branche dans sa propre descendance");
@@ -543,7 +696,10 @@ function MindMapInner() {
       }
       let order = orderAfter(s.snap!, parentId, null);
       s.dispatch(
-        moving.map((id) => ({ op: "task.move" as const, id, parentId, order: order++ })),
+        [
+          ...moving.map((id) => ({ op: "task.move" as const, id, parentId, order: order++ })),
+          ...purchaseMoves.map((id) => ({ op: "purchase.update" as const, id, patch: { taskId: parentId } })),
+        ],
         { label: "Déplacer la branche" },
       );
     },
@@ -602,6 +758,24 @@ function MindMapInner() {
         </button>
         <button className="btn-icon" data-active={showDeps} onClick={() => setShowDeps((d) => !d)} title="Afficher les dépendances (distinctes des liens hiérarchiques)">
           <Link2 className="size-3.5" />
+        </button>
+        <div className="w-px h-5 bg-line mx-1" />
+        <button
+          className="btn-ghost"
+          disabled={!store.getState().can("plan")}
+          onClick={() => {
+            const s = store.getState();
+            const f = s.focusId;
+            const parent = !f || f === ROOT ? null : isPurchaseNode(f) ? (s.snap!.purchases.find((p) => p.id === purchaseIdOf(f))?.taskId ?? null) : f;
+            setShowPurchases(true);
+            createPurchase(parent);
+          }}
+          title="Ajouter un achat sous la tâche sélectionnée (Alt+A / ⌥A)"
+        >
+          <ShoppingCart className="size-3.5" /> Achat
+        </button>
+        <button className="btn-icon" data-active={showPurchases} onClick={() => setShowPurchases((v) => !v)} title={showPurchases ? "Masquer les achats" : `Afficher les achats (${snap.purchases.length})`} aria-label="Afficher les achats">
+          <span className="text-[12px] font-semibold leading-none">€</span>
         </button>
         <div className="relative">
           <button className="btn-icon" disabled={!focusTask} onClick={() => setPaletteOpen((o) => !o)} title="Couleur et icône de la branche">
@@ -691,6 +865,7 @@ function MindMapInner() {
         onKeyDown={onKeyDown}
         className="flex-1 min-h-0 relative outline-none bg-bg"
         aria-label="Mind Map — utilisez Entrée, Tab et les flèches pour construire le WBS"
+        data-mindmap-canvas
       >
         <ReactFlow
           nodes={displayNodes}
@@ -743,7 +918,7 @@ function MindMapInner() {
         {help && <ShortcutHelp onClose={() => setHelp(false)} />}
         <div className="absolute left-3 bottom-3 text-[11px] text-muted flex items-center gap-1.5 pointer-events-none">
           <ListTree className="size-3.5" />
-          {snap.tasks.length} tâches · <span className="kbd">Entrée</span> sœur · <span className="kbd">Tab</span> enfant · <span className="kbd">F2</span> renommer
+          {snap.tasks.length} tâches{snap.purchases.length ? ` · ${snap.purchases.length} achats` : ""} · <span className="kbd">Entrée</span> sœur · <span className="kbd">Tab</span> enfant · <span className="kbd">Alt+A</span> achat · <span className="kbd">F2</span> renommer
         </div>
       </div>
     </div>
@@ -788,6 +963,8 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
   const rows: [string, string][] = [
     ["Entrée", "Créer une tâche sœur"],
     ["Tab", "Créer une sous-tâche"],
+    ["Alt + A (⌥A)", "Ajouter un achat sous la tâche"],
+    ["Entrée sur un achat", "Achat suivant (même tâche)"],
     ["Maj + Tab", "Remonter d'un niveau"],
     ["F2 ou saisie directe", "Renommer"],
     ["Suppr", "Supprimer (confirmation si sous-tâches)"],
@@ -795,7 +972,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["Ctrl/⌘ + C / X / V", "Copier / couper / coller une branche"],
     ["Ctrl/⌘ + D", "Dupliquer"],
     ["Ctrl/⌘ + .", "Replier / déployer"],
-    ["Ctrl/⌘ + I", "Ouvrir le détail"],
+    ["Ctrl/⌘ + I, double-clic", "Ouvrir le détail (tâche ou achat)"],
     ["Flèches (Maj : ajouter)", "Naviguer entre les nœuds"],
     ["Espace + glisser", "Déplacer le canevas"],
     ["Glisser un nœud sur un autre", "Changer de parent"],

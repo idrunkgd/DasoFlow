@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
-import { EMPTY_COMPUTED, type ProjectSnapshot, type TaskDTO, type WallDate } from "@/lib/model";
+import { EMPTY_COMPUTED, type ProjectSnapshot, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
 import { applyOps, type Op } from "@/lib/ops";
 import { recompute } from "@/lib/schedule";
 
@@ -29,6 +29,7 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
   const labels = await conn.select().from(schema.labels).where(eq(schema.labels.projectId, projectId));
   const statuses = await conn.select().from(schema.workflowStatuses).where(eq(schema.workflowStatuses.projectId, projectId)).orderBy(asc(schema.workflowStatuses.order));
   const mindmap = await conn.select().from(schema.mindmapNodes).where(eq(schema.mindmapNodes.projectId, projectId));
+  const purchaseRows = await conn.select().from(schema.purchases).where(eq(schema.purchases.projectId, projectId)).orderBy(asc(schema.purchases.order), asc(schema.purchases.createdAt));
   const members = await conn
       .select({ userId: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.projectMembers.role })
       .from(schema.projectMembers)
@@ -90,6 +91,7 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
       calendarId: pr.calendarId,
       color: pr.color,
       budget: num(pr.budget),
+      purchaseBudget: num(pr.purchaseBudget),
       currency: pr.currency,
       archived: pr.archived,
       isTemplate: pr.isTemplate,
@@ -133,12 +135,42 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
     labels: labels.map((l) => ({ id: l.id, name: l.name, color: l.color })),
     taskLabels: taskLabels.map((l) => ({ taskId: l.taskId, labelId: l.labelId })),
     mindmap: mindmap.map((m) => ({ taskId: m.taskId, collapsed: m.collapsed, color: m.color, icon: m.icon })),
+    purchases: purchaseRows.map(purchaseFromRow),
     members,
     scheduleConflicts: [],
     projectFinish: null,
   };
   return recompute(snap);
 }
+
+export function purchaseFromRow(p: typeof schema.purchases.$inferSelect): PurchaseDTO {
+  return {
+    id: p.id,
+    taskId: p.taskId,
+    order: p.order,
+    name: p.name,
+    amount: Number(p.amount),
+    date: p.date,
+    reference: p.reference,
+    supplier: p.supplier,
+    status: p.status,
+    notes: p.notes,
+  };
+}
+
+const purchaseRow = (projectId: string, p: PurchaseDTO) => ({
+  id: p.id,
+  projectId,
+  taskId: p.taskId,
+  order: p.order,
+  name: p.name,
+  amount: p.amount.toFixed(2),
+  date: p.date,
+  reference: p.reference,
+  supplier: p.supplier,
+  status: p.status,
+  notes: p.notes,
+});
 
 function taskRow(projectId: string, t: TaskDTO) {
   return {
@@ -256,6 +288,22 @@ export async function persistDiff(tx: Tx, before: ProjectSnapshot, after: Projec
       .insert(schema.mindmapNodes)
       .values({ ...m, projectId: pid })
       .onConflictDoUpdate({ target: schema.mindmapNodes.taskId, set: { collapsed: m.collapsed, color: m.color, icon: m.icon } });
+  }
+
+  // Achats (les achats des tâches supprimées partent en cascade)
+  const pKey = (p: PurchaseDTO) => JSON.stringify(purchaseRow(pid, p));
+  const bP = new Map(before.purchases.map((p) => [p.id, pKey(p)]));
+  const aPids = new Set(after.purchases.map((p) => p.id));
+  const goneP = before.purchases.filter((p) => !aPids.has(p.id) && (!p.taskId || afterIds.has(p.taskId))).map((p) => p.id);
+  if (goneP.length) await tx.delete(schema.purchases).where(inArray(schema.purchases.id, goneP));
+  const upP = after.purchases.filter((p) => bP.get(p.id) !== pKey(p));
+  for (const p of upP) {
+    const row = purchaseRow(pid, p);
+    const { id: _id, projectId: _pid, ...set } = row;
+    await tx
+      .insert(schema.purchases)
+      .values(row)
+      .onConflictDoUpdate({ target: schema.purchases.id, set: { ...set, updatedAt: new Date() } });
   }
 
   // Étiquettes

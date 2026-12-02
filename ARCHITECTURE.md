@@ -38,12 +38,13 @@ dasoflow/
 
 ## Modèle de données
 
-Tables (voir `apps/web/src/db/schema.ts`) : organizations, users, sessions, clients, projects, project_members, project_favorites, workflow_statuses, tasks, mindmap_nodes, task_dependencies, resources, resource_assignments, calendars, calendar_exceptions, baselines, baseline_tasks, labels, task_labels, checklist_items, comments, attachments, risks, risk_tasks, activity_logs, notifications, user_preferences, view_configurations.
+Tables (voir `apps/web/src/db/schema.ts`) : organizations, users, sessions, clients, projects, project_members, project_favorites, workflow_statuses, tasks, mindmap_nodes, purchases, task_dependencies, resources, resource_assignments, calendars, calendar_exceptions, baselines, baseline_tasks, labels, task_labels, checklist_items, comments, attachments, risks, risk_tasks, activity_logs, notifications, user_preferences, view_configurations.
 
 Principes :
 - **Un seul modèle de tâches** pour toutes les vues. Hiérarchie (`parent_id` + `order` réel) indépendante des dépendances (`task_dependencies`).
 - Identifiants UUID immuables ; `tasks.num` numéro lisible immuable par projet (syntaxe `12FS+3j`) ; le **WBS est calculé**, jamais saisi.
 - Positions/présentation du Mind Map (repli, couleur, icône) dans `mindmap_nodes`, séparées des données métier.
+- Achats (`purchases`) rattachés à une tâche (ou au projet) et modifiés par les mêmes opérations que les tâches (`purchase.create/update/delete`, annulation, temps réel) ; ils n'entrent pas dans le calcul du planning. Budget achats : `projects.purchase_budget`.
 - Dates de planification en `timestamp without time zone` = heure murale du projet (cf. moteur). Dates d'audit en `timestamptz`.
 - Colonnes calculées (`start`, `finish`, `wbs`, marges, `critical`) persistées comme cache pour les listes et le portefeuille ; la source de vérité reste le recalcul du moteur.
 - Baselines immuables : un index déjà utilisé n'est jamais écrasé.

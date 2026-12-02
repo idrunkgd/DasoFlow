@@ -22,7 +22,7 @@ const Body = z.discriminatedUnion("action", [
 export const POST = handle(async (req: Request) => {
   await assertSameOrigin();
   const user = await requireUser();
-  if (!["ADMIN", "PM"].includes(user.role)) throw new AuthError(403, "Droits insuffisants");
+  if (user.role !== "ADMIN") throw new AuthError(403, "Seuls les administrateurs gèrent les calendriers");
   const b = Body.parse(await req.json());
   if (b.action === "createCalendar") {
     const [c] = await db.insert(schema.calendars).values({ orgId: user.orgId, name: b.name, baseId: b.baseId, week: b.baseId ? null : undefined }).returning();

@@ -38,6 +38,7 @@ export const POST = handle(async (req: Request, { params }: { params: Promise<{ 
     startDate: `${body.startDate}T08:00`,
     color: src.project.color,
     budget: src.project.budget,
+    purchaseBudget: src.project.purchaseBudget,
   });
   if (body.asTemplate) await db.update(schema.projects).set({ isTemplate: true }).where(eq(schema.projects.id, p.id));
   const map = new Map(src.tasks.map((t) => [t.id, newId()]));
@@ -72,6 +73,11 @@ export const POST = handle(async (req: Request, { params }: { params: Promise<{ 
     }
   }
   for (const d of src.dependencies) ops.push({ op: "dep.create", dep: { ...d, id: newId(), predecessorId: map.get(d.predecessorId)!, successorId: map.get(d.successorId)! } });
+  // Achats : repris comme prévisions (montant, fournisseur, libellé), sans date, référence ni statut.
+  for (const pu of src.purchases) {
+    if (pu.taskId && !map.has(pu.taskId)) continue;
+    ops.push({ op: "purchase.create", purchase: { id: newId(), taskId: pu.taskId ? map.get(pu.taskId)! : null, order: pu.order, name: pu.name, amount: pu.amount, supplier: pu.supplier, notes: pu.notes } });
+  }
   for (const m of src.mindmap) if (map.has(m.taskId)) ops.push({ op: "mindmap.update", taskId: map.get(m.taskId)!, patch: { collapsed: m.collapsed, color: m.color, icon: m.icon } });
   if (ops.length) await commitOps({ projectId: p.id, userId: user.id, orgId: user.orgId, ops });
   return NextResponse.json({ id: p.id }, { status: 201 });

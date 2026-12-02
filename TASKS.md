@@ -3,6 +3,8 @@
 Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29/11/2026.
 
 ## Ergonomie ✅
+- ✅ Comptes en 2 groupes (Utilisateur / Administrateur) avec droits côté serveur ; « Mon compte » (changement de mot de passe) ; plus de fenêtres prompt() dans l'administration
+- ✅ Achats : nœuds dans le Mind Map (Alt+A), fiche de saisie, glisser pour rattacher, totaux par branche ; onglet Achats (budget, engagé, reste, cumul, mensuel, tableau éditable, lots, export Excel/CSV) ; migration 0001
 - ✅ Mode simple par défaut (navigation, onglets, Gantt à 6 colonnes, panneau de tâche épuré, création de projet avec code automatique) ; mode expert en un clic
 - ✅ Liens entre tâches au clic dans le Gantt (bouton « Lier » : clic sur une tâche puis sur la suivante, enchaînable) ; poignée de liaison visible au survol
 - ✅ Clic sur une flèche : type (Fin → Début, Début → Début, Fin → Fin, Début → Fin), décalage en jours (ex. SS+5 j, FS+5 j, négatif = chevauchement), suppression, phrase en clair

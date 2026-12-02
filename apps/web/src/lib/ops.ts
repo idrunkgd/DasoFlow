@@ -9,6 +9,8 @@ import {
   type AssignmentDTO,
   type DependencyDTO,
   type MindMapDTO,
+  type PurchaseDTO,
+  type PurchaseFields,
   type ProjectSnapshot,
   type TaskDTO,
   type TaskFields,
@@ -20,7 +22,10 @@ export type Op =
   | { op: "task.update"; id: string; patch: Partial<TaskFields> }
   | { op: "task.move"; id: string; parentId: string | null; order: number }
   | { op: "task.delete"; id: string }
-  | { op: "task.restore"; tasks: TaskDTO[]; dependencies: DependencyDTO[]; assignments: AssignmentDTO[]; mindmap: MindMapDTO[] }
+  | { op: "task.restore"; tasks: TaskDTO[]; dependencies: DependencyDTO[]; assignments: AssignmentDTO[]; mindmap: MindMapDTO[]; purchases?: PurchaseDTO[] }
+  | { op: "purchase.create"; purchase: Pick<PurchaseDTO, "id"> & Partial<PurchaseFields> }
+  | { op: "purchase.update"; id: string; patch: Partial<PurchaseFields> }
+  | { op: "purchase.delete"; id: string }
   | { op: "task.work"; id: string; field: "duration" | "work"; value: number }
   | { op: "dep.create"; dep: DependencyDTO }
   | { op: "dep.update"; id: string; patch: Partial<Pick<DependencyDTO, "type" | "lagMin">> }
@@ -187,6 +192,7 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
       snap.assignments = snap.assignments.filter((a) => !gone.has(a.taskId));
       snap.mindmap = snap.mindmap.filter((m) => !gone.has(m.taskId));
       snap.taskLabels = snap.taskLabels.filter((l) => !gone.has(l.taskId));
+      snap.purchases = snap.purchases.filter((p) => !p.taskId || !gone.has(p.taskId));
       return;
     }
     case "task.restore": {
@@ -199,6 +205,27 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
       for (const d of op.dependencies) if (ids.has(d.predecessorId) && ids.has(d.successorId) && !snap.dependencies.some((x) => x.id === d.id)) snap.dependencies.push({ ...d });
       for (const a of op.assignments) if (ids.has(a.taskId)) snap.assignments.push({ ...a });
       for (const m of op.mindmap) if (ids.has(m.taskId)) snap.mindmap.push({ ...m });
+      for (const p of op.purchases ?? []) if ((!p.taskId || ids.has(p.taskId)) && !snap.purchases.some((x) => x.id === p.id)) snap.purchases.push({ ...p });
+      return;
+    }
+    case "purchase.create": {
+      const { id, ...fields } = op.purchase;
+      if (snap.purchases.some((p) => p.id === id)) throw new OpError("Identifiant d'achat déjà utilisé");
+      const clean = sanitizePurchase(fields);
+      if (clean.taskId) find(clean.taskId);
+      snap.purchases.push({ ...DEFAULT_PURCHASE, order: Math.max(0, ...snap.purchases.filter((p) => p.taskId === (clean.taskId ?? null)).map((p) => p.order + 1)), ...clean, id });
+      return;
+    }
+    case "purchase.update": {
+      const p = snap.purchases.find((x) => x.id === op.id);
+      if (!p) throw new OpError("Achat introuvable", "NOT_FOUND");
+      const clean = sanitizePurchase(op.patch);
+      if (clean.taskId) find(clean.taskId);
+      Object.assign(p, clean);
+      return;
+    }
+    case "purchase.delete": {
+      snap.purchases = snap.purchases.filter((p) => p.id !== op.id);
       return;
     }
     case "dep.create": {
@@ -266,6 +293,26 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
   }
 }
 
+export const DEFAULT_PURCHASE: PurchaseFields = { taskId: null, order: 0, name: "", amount: 0, date: null, reference: "", supplier: "", status: "PLANNED", notes: "" };
+const PURCHASE_STATUSES = new Set(["PLANNED", "ORDERED", "RECEIVED", "INVOICED"]);
+
+function sanitizePurchase(patch: Partial<PurchaseFields>): Partial<PurchaseFields> {
+  const out: Partial<PurchaseFields> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (k in DEFAULT_PURCHASE && v !== undefined) (out as Record<string, unknown>)[k] = v;
+  }
+  if (out.amount !== undefined) {
+    const n = Number(out.amount);
+    if (!Number.isFinite(n)) throw new OpError("Montant invalide");
+    out.amount = Math.round(n * 100) / 100;
+  }
+  if (out.date !== undefined && out.date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(out.date)) throw new OpError("Date de dépense invalide (AAAA-MM-JJ)");
+  if (out.status !== undefined && !PURCHASE_STATUSES.has(out.status)) throw new OpError("Statut d'achat invalide");
+  for (const k of ["name", "reference", "supplier"] as const) if (out[k] !== undefined) out[k] = String(out[k]).slice(0, 300);
+  if (out.notes !== undefined) out.notes = String(out.notes).slice(0, 5000);
+  return out;
+}
+
 export function cloneSnapshot(s: ProjectSnapshot): ProjectSnapshot {
   return {
     ...s,
@@ -275,6 +322,7 @@ export function cloneSnapshot(s: ProjectSnapshot): ProjectSnapshot {
     assignments: s.assignments.map((a) => ({ ...a })),
     mindmap: s.mindmap.map((m) => ({ ...m })),
     taskLabels: s.taskLabels.map((l) => ({ ...l })),
+    purchases: (s.purchases ?? []).map((p) => ({ ...p })),
   };
 }
 
@@ -327,6 +375,7 @@ export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
           dependencies: cur.dependencies.filter((d) => gone.has(d.predecessorId) || gone.has(d.successorId)),
           assignments: cur.assignments.filter((a) => gone.has(a.taskId)),
           mindmap: cur.mindmap.filter((m) => gone.has(m.taskId)),
+          purchases: cur.purchases.filter((p) => p.taskId !== null && gone.has(p.taskId)),
         });
         break;
       }
@@ -363,6 +412,23 @@ export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
         const patch: Partial<Omit<MindMapDTO, "taskId">> = {};
         for (const k of Object.keys(op.patch) as (keyof Omit<MindMapDTO, "taskId">)[]) (patch as Record<string, unknown>)[k] = m[k];
         inv.unshift({ op: "mindmap.update", taskId: op.taskId, patch });
+        break;
+      }
+      case "purchase.create":
+        inv.unshift({ op: "purchase.delete", id: op.purchase.id });
+        break;
+      case "purchase.update": {
+        const p = cur.purchases.find((x) => x.id === op.id);
+        if (p) {
+          const patch: Partial<PurchaseFields> = {};
+          for (const k of Object.keys(op.patch) as (keyof PurchaseFields)[]) (patch as Record<string, unknown>)[k] = p[k];
+          inv.unshift({ op: "purchase.update", id: op.id, patch });
+        }
+        break;
+      }
+      case "purchase.delete": {
+        const p = cur.purchases.find((x) => x.id === op.id);
+        if (p) inv.unshift({ op: "purchase.create", purchase: { ...p } });
         break;
       }
       case "label.set":

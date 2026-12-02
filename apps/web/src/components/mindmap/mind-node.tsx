@@ -10,6 +10,7 @@ import {
   Diamond,
   FileText,
   Flag,
+  ShoppingCart,
   Shield,
   Star,
   Truck,
@@ -43,10 +44,53 @@ export interface MindNodeData {
   meta: { duration?: string; dates?: string; who?: string[]; status?: { name: string; color: string }; percent?: number; labels?: { name: string; color: string }[] };
   layout: "horizontal" | "vertical" | "radial";
   onToggle: (id: string) => void;
+  /** Nœud « achat » (dépense rattachée à sa tâche parente). */
+  purchase?: { amount: string; supplier?: string; date?: string; reference?: string; status: { label: string; color: string } };
+  /** Somme des achats de la branche (mode projet) ; pour la racine : total / budget. */
+  purchasesTotal?: string;
+  overBudget?: boolean;
+}
+
+function PurchaseNode({ id, d }: { id: string; d: MindNodeData }) {
+  const p = d.purchase!;
+  const src = d.layout === "horizontal" ? Position.Right : Position.Bottom;
+  const tgt = d.layout === "horizontal" ? Position.Left : Position.Top;
+  const hidden = "!opacity-0 !pointer-events-none !min-w-0 !min-h-0 !size-1 !border-0";
+  return (
+    <div
+      className={cn(
+        "relative rounded-full border border-dashed bg-surface pl-2 pr-3 py-1.5",
+        d.selected && "ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-[var(--bg)]",
+        d.match && "outline outline-2 outline-[var(--warning)]",
+      )}
+      style={{ borderColor: `color-mix(in srgb, ${d.color} 70%, var(--border))`, background: `color-mix(in srgb, ${d.color} 6%, var(--surface))` }}
+      data-node-id={id}
+      data-kind="purchase"
+    >
+      <Handle type="target" position={tgt} className={hidden} />
+      <div className="flex items-center gap-1.5 min-w-0">
+        <span className="grid place-items-center size-[18px] rounded-full shrink-0 text-white" style={{ background: p.status.color }} title={p.status.label}>
+          <ShoppingCart className="size-[11px]" />
+        </span>
+        <span className={cn("text-[12.5px] font-medium truncate max-w-[200px]", !d.label && "text-muted italic", d.editing && "invisible")}>{d.label || "Nouvel achat"}</span>
+        <span className="text-[12.5px] font-semibold tabular whitespace-nowrap">{p.amount}</span>
+      </div>
+      {d.details && (
+        <div className="mt-0.5 pl-[24px] flex items-center gap-1.5 text-[10.5px] text-muted whitespace-nowrap">
+          <span style={{ color: p.status.color }}>{p.status.label}</span>
+          {p.date && <span>· {p.date}</span>}
+          {p.supplier && <span>· {p.supplier}</span>}
+          {p.reference && <span className="font-mono">· {p.reference}</span>}
+        </div>
+      )}
+      <Handle type="source" position={src} className={hidden} />
+    </div>
+  );
 }
 
 function MindNodeImpl({ id, data }: NodeProps) {
   const d = data as MindNodeData;
+  if (d.purchase) return <PurchaseNode id={id} d={d} />;
   const Icon = d.icon ? ICONS[d.icon] : null;
   const src = d.layout === "horizontal" ? Position.Right : d.layout === "vertical" ? Position.Bottom : Position.Bottom;
   const tgt = d.layout === "horizontal" ? Position.Left : d.layout === "vertical" ? Position.Top : Position.Top;
@@ -73,6 +117,14 @@ function MindNodeImpl({ id, data }: NodeProps) {
         </span>
         {d.critical && d.details && !d.isRoot && <span className="size-1.5 rounded-full bg-[var(--bar-critical)] shrink-0" title="Critique" />}
         {d.late && !d.isRoot && <AlertTriangle className="size-3 text-warning shrink-0" aria-label="En retard" />}
+        {d.purchasesTotal && (
+          <span
+            className={cn("chip h-[18px] px-1.5 text-[10.5px] font-semibold tabular shrink-0", d.isRoot ? "bg-white/15 text-white" : "bg-surface-2 text-fg-2", d.overBudget && "!bg-danger !text-white")}
+            title={d.isRoot ? "Achats saisis / budget achats" : "Achats de la branche"}
+          >
+            <ShoppingCart className="size-3" /> {d.purchasesTotal}
+          </span>
+        )}
       </div>
       {d.details && !d.isRoot && (
         <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted whitespace-nowrap">

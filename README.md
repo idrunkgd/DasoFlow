@@ -13,7 +13,7 @@ Prérequis : Node.js 22, pnpm (`corepack enable`), Docker Desktop (ou PostgreSQL
 
 ```bash
 pnpm install
-docker compose -f docker-compose.dev.yml up -d --wait   # PostgreSQL sur localhost:54329 (port dédié pour éviter les conflits)
+docker compose -f docker-compose.dev.yml up -d --wait# PostgreSQL sur localhost:54329 (port dédié pour éviter les conflits)
 cp apps/web/.env.example apps/web/.env              # ou créer le fichier, voir ci-dessous
 pnpm db:deploy                                      # applique les migrations
 pnpm db:seed                                        # calendrier belge, admin, projet de démonstration
@@ -63,6 +63,24 @@ pnpm --filter @dasoflow/web test:e2e                 # 7 scénarios Playwright (
 
 Par défaut, DasoFlow s'ouvre en **mode simple** : Vue d'ensemble, Mind Map, Gantt (6 colonnes), Kanban et Paramètres ; le panneau d'une tâche se limite au statut, à l'avancement, à la durée en jours, aux dates, à « Commence après », aux responsables et aux notes.
 Le bouton **Mode simple / Mode expert** (en bas de la navigation) affiche tous les paramètres MS Project (types de tâche, Effort Driven, contraintes, chemin critique, marges, baselines, ressources, risques…). Rien n'est perdu en changeant de mode : c'est seulement l'affichage.
+
+## Comptes : Utilisateur et Administrateur
+
+Dans **Administration → Comptes**, l'administrateur crée les comptes de ses collègues (e-mail, nom, groupe, mot de passe initial). Chacun change ensuite son mot de passe en cliquant sur son nom en bas de la navigation (**Mon compte**).
+
+| | Utilisateur | Administrateur |
+|---|---|---|
+| Voir tous les projets, y travailler (tâches, planning, Mind Map, achats, Kanban) | ✅ | ✅ |
+| Créer un projet ; en régler paramètres, membres et budget (projets dont il est chef) | ✅ | ✅ (tous les projets) |
+| Comptes, pool de ressources, calendriers, journal d'audit | — | ✅ |
+
+Les droits sont vérifiés côté serveur. Une affectation explicite dans les membres d'un projet prime (par exemple « Lecteur » pour restreindre un utilisateur sur un projet). Les rôles avancés (Team Leader, Collaborateur, Lecteur, Client externe) restent disponibles en mode expert.
+
+## Achats et budget
+
+- **Mind Map** : sélectionnez une tâche puis **Alt+A** (**⌥A** sur Mac) ou le bouton **Achat**. L'achat devient un nœud sous la tâche (son « N+1 ») et sa fiche s'ouvre : libellé, montant HT, date de dépense, fournisseur, référence, statut (Prévu, Commandé, Reçu, Facturé). **Entrée** passe au champ suivant ; sur un nœud achat, **Entrée** crée l'achat suivant sous la même tâche. Glisser un achat sur une autre tâche change son rattachement. Le bouton **€** masque ou affiche les achats ; en mode projet, chaque branche affiche son total.
+- **Onglet Achats** : budget achats du projet (modifiable par le chef de projet ou un administrateur), total, engagé, reste disponible ou dépassement, cumul dans le temps par rapport au budget, dépenses par mois, tableau complet éditable (tri, filtres par lot et statut), répartition par lot, export **Excel** (avec formules et synthèse) et **CSV**.
+- Les achats n'influencent pas le planning. Supprimer une tâche supprime ses achats (Ctrl+Z les restaure).
 
 ## Raccourcis essentiels
 

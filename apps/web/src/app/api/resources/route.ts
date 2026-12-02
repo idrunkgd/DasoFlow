@@ -36,7 +36,7 @@ const Body = z.object({
 export const POST = handle(async (req: Request) => {
   await assertSameOrigin();
   const user = await requireUser();
-  if (!["ADMIN", "PM"].includes(user.role)) throw new AuthError(403, "Seuls les administrateurs et chefs de projet gèrent le pool de ressources");
+  if (user.role !== "ADMIN") throw new AuthError(403, "Seuls les administrateurs gèrent le pool de ressources");
   const { id, costPerHour, costPerDay, ...b } = Body.parse(await req.json());
   const values = {
     ...b,

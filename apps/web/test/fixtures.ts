@@ -8,7 +8,8 @@ export function emptySnapshot(): ProjectSnapshot {
     project: {
       id: "p1", code: "T", name: "Test", description: "", clientId: null, clientName: null, managerId: null,
       startDate: "2026-03-02T08:00", statusDate: null, priority: 500, status: "ACTIVE", calendarId: "cal",
-      color: "#3434E8", budget: null, currency: "EUR", archived: false, isTemplate: false, nextTaskNum: 1, version: 0,
+      color: "#3434E8", purchaseBudget: null,
+    budget: null, currency: "EUR", archived: false, isTemplate: false, nextTaskNum: 1, version: 0,
     },
     tasks: [], dependencies: [], assignments: [],
     resources: [
@@ -16,6 +17,7 @@ export function emptySnapshot(): ProjectSnapshot {
       { id: "r2", name: "Élise Martin", initials: "EM", type: "WORK", jobTitle: "", department: "", skills: [], calendarId: null, maxUnits: 1, costPerHour: 80, color: "#000", active: true },
     ],
     calendars: [{ id: "cal", name: be.name, projectId: null, baseId: null, week: be.week as [number, number][][], minutesPerDay: 480, minutesPerWeek: 2400, daysPerMonth: 20, isDefault: true, exceptions: be.exceptions.map((e, i) => ({ id: `e${i}`, name: e.name ?? "", start: e.start, end: e.end, working: false, intervals: null })) }],
-    statuses: [], labels: [], taskLabels: [], mindmap: [], members: [], scheduleConflicts: [], projectFinish: null,
+    statuses: [], labels: [], taskLabels: [], mindmap: [],
+    purchases: [], members: [], scheduleConflicts: [], projectFinish: null,
   });
 }

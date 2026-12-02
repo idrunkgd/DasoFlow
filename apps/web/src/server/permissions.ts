@@ -8,6 +8,13 @@ import { AuthError, type SessionUser } from "./auth";
 export type Capability = "read" | "track" | "plan" | "manage";
 
 /**
+ * Groupes de comptes (organisation) :
+ *  - ADMIN (« Administrateur ») : tous les projets en gestion complète, comptes, pool de ressources, calendriers.
+ *  - PM (« Utilisateur ») : voit tous les projets de l'organisation et y travaille (planning, Mind Map, achats) ;
+ *    gestion complète (paramètres, budget, membres) sur les projets dont il est chef de projet.
+ *  Une affectation explicite dans les membres d'un projet prime (ex. Lecteur pour restreindre).
+ *  Les autres rôles (Team Leader, Collaborateur, Lecteur, Client externe) restent disponibles en mode avancé.
+ *
  * Matrice des rôles (vérifiée côté serveur pour chaque requête) :
  *  - read   : consulter le projet                         → tous les membres
  *  - track  : suivi opérationnel (statut, avancement, réel, commentaires) → collaborateur et +
@@ -45,6 +52,8 @@ export async function projectAccess(user: SessionUser, projectId: string): Promi
       .where(and(eq(schema.projectMembers.projectId, projectId), eq(schema.projectMembers.userId, user.id)))
       .limit(1);
     role = m?.role ?? null;
+    // Groupe « Utilisateur » : accès de travail à tous les projets de l'organisation.
+    if (!role && user.role === "PM") role = "TEAM_LEADER";
   }
   // Isolation des clients externes : uniquement les projets de leur client, en lecture.
   if (user.role === "EXTERNAL") {

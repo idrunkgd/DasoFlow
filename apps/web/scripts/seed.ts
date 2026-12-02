@@ -92,6 +92,7 @@ async function main() {
     startDate: "2026-09-07T08:00",
     color: "#3434E8",
     budget: 450000,
+    purchaseBudget: 185000,
   });
 
   await db.insert(schema.labels).values([
@@ -240,6 +241,37 @@ async function main() {
     { op: "label.set", taskId: ids.get("7.4")!, labelIds: [lab("Client")] },
   );
   r = await commitOps({ projectId: project.id, userId: admin!.id, orgId, ops: statusOps });
+
+  // Achats matériel rattachés aux tâches (dates alignées sur le planning calculé).
+  const startOf = (k: string, shiftDays = 0) => {
+    const s0 = r.snapshot.tasks.find((t) => t.id === ids.get(k))?.start;
+    if (!s0) return null;
+    const d = new Date(`${s0.slice(0, 10)}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + shiftDays);
+    return d.toISOString().slice(0, 10);
+  };
+  const P = (k: string | null, name: string, amount: number, supplier: string, reference: string, status: "PLANNED" | "ORDERED" | "RECEIVED" | "INVOICED", shift = 0) =>
+    ({ op: "purchase.create" as const, purchase: { id: newId(), taskId: k ? ids.get(k)! : null, name, amount, supplier, reference, status, date: startOf(k ?? "1.1", shift) } });
+  r = await commitOps({
+    projectId: project.id,
+    userId: admin!.id,
+    orgId,
+    ops: [
+      P("2.2", "Bâti mécano-soudé et carters", 18400, "Atelier d'usinage partenaire", "PO-2026-031", "ORDERED"),
+      P("2.2", "Pièces usinées (préhenseur)", 7350, "Atelier d'usinage partenaire", "PO-2026-032", "ORDERED", 5),
+      P("2.3", "Profilés aluminium et visserie", 3120, "Item Belgium", "PO-2026-040", "PLANNED"),
+      P("3.1", "Automate de sécurité et cartes E/S", 9870, "Siemens", "PO-2026-018", "INVOICED"),
+      P("3.2", "Écran HMI 15 pouces", 2650, "Siemens", "PO-2026-019", "RECEIVED"),
+      P("3.3", "Armoire électrique câblée", 21500, "Electro Tableau SA", "DEV-1184", "ORDERED", 2),
+      P("4.1", "Licence RobotStudio", 4800, "ABB", "PO-2026-021", "INVOICED"),
+      P("4.2", "Robot ABB IRB 1300 + contrôleur", 46500, "ABB", "PO-2026-025", "ORDERED", -10),
+      P("4.2", "Préhenseur pneumatique", 6900, "Schunk", "", "PLANNED", 3),
+      P("5.2", "Barrières immatérielles et scrutateur", 8450, "Pilz", "PO-2026-027", "RECEIVED"),
+      P("5.3", "Grilles de protection", 5600, "Axelent", "", "PLANNED"),
+      P("6.1", "Convoyeurs d'entrée et de sortie", 24800, "Interroll", "DEV-2207", "PLANNED", -15),
+      P("6.3", "Frais de transport et levage", 3900, "Transports Lambert", "", "PLANNED"),
+    ],
+  });
 
   const tid = (k: string) => ids.get(k)!;
   await db.insert(schema.risks).values([

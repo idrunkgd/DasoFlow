@@ -14,6 +14,9 @@ const Body = z.object({
 
 const KNOWN = new Set([
   "task.create",
+  "purchase.create",
+  "purchase.update",
+  "purchase.delete",
   "task.update",
   "task.move",
   "task.delete",

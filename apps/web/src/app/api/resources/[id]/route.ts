@@ -9,7 +9,7 @@ import type { Op } from "@/lib/ops";
 
 async function requireManager() {
   const user = await requireUser();
-  if (!["ADMIN", "PM"].includes(user.role)) throw new AuthError(403, "Seuls les administrateurs et chefs de projet gèrent le pool de ressources");
+  if (user.role !== "ADMIN") throw new AuthError(403, "Seuls les administrateurs gèrent le pool de ressources");
   return user;
 }
 

@@ -19,7 +19,7 @@ export default async function ResourcesPage() {
   const showCost = ["ADMIN", "PM"].includes(user.role);
   return (
     <ResourcePool
-      canEdit={showCost}
+      canEdit={user.role === "ADMIN"}
       resources={resources.map((r) => ({
         id: r.id,
         name: r.name,

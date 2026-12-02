@@ -25,6 +25,7 @@ import { useUI } from "@/components/providers";
 import type { MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
+import { AccountDialog } from "./account-dialog";
 import { CommandPalette } from "./command-palette";
 
 export interface ShellUser {
@@ -49,6 +50,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
   const { t, theme, toggleTheme, locale, setLocale, expert, toggleExpert } = useUI();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -164,10 +166,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           </button>
         </div>
         {!collapsed && (
-          <div className="px-3 pb-2.5 -mt-1 text-[11px] text-muted truncate" title={user.email}>
+          <button className="mx-2 mb-2 -mt-1 px-1.5 py-1 rounded text-left text-[11px] text-muted hover:bg-surface-2 hover:text-fg truncate" title={`${user.email} : mon compte et mot de passe`} onClick={() => setAccountOpen(true)}>
             {user.name}
-          </div>
+            <span className="block text-[10.5px] opacity-80">{user.role === "ADMIN" ? "Administrateur" : user.role === "PM" ? "Utilisateur" : user.role} · Mon compte</span>
+          </button>
         )}
+        <AccountDialog open={accountOpen} onOpenChange={setAccountOpen} user={user} />
       </aside>
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">{children}</main>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />

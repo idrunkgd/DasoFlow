@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
-import { CalendarRange, FolderKanban, GitBranch, Kanban, LayoutDashboard, List, Moon, Network } from "lucide-react";
+import { CalendarRange, FolderKanban, GitBranch, Kanban, LayoutDashboard, List, Moon, Network, ShoppingCart } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useUI } from "@/components/providers";
@@ -51,6 +51,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     ["gantt", t("view.gantt"), GitBranch],
                     ["list", t("view.list"), List],
                     ["kanban", t("view.kanban"), Kanban],
+                    ["purchases", t("view.purchases"), ShoppingCart],
                     ["calendar", t("view.calendar"), CalendarRange],
                   ].map(([v, label, Icon]) => {
                     const I = Icon as typeof List;

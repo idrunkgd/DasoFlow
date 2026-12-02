@@ -12,6 +12,10 @@
  */
 :root {
   --brand: #3434e8;
+  /* Graphiques achats : engagé / prévu (validés CVD, voir skill dataviz) */
+  --viz-committed: #3434e8;
+  --viz-planned: #9c9cf2;
+  --viz-grid: #ececf2;
   --brand-hover: #2a2ad0;
   --brand-soft: rgb(52 52 232 / 0.1);
   --ink: #202037;
@@ -53,6 +57,9 @@
 
 .dark {
   --brand: #5b5bf0;
+  --viz-committed: #8f8fff;
+  --viz-planned: #4848c8;
+  --viz-grid: #22223a;
   --brand-hover: #7373f4;
   --brand-soft: rgb(91 91 240 / 0.16);
 
@@ -114,8 +121,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-* {
-  border-color: var(--border);
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 ::selection {
@@ -173,6 +182,29 @@ body {
 @utility panel {
   @apply bg-surface border border-line rounded-[var(--radius)];
 }
+/* Cellule de tableau éditable : discrète au repos, champ visible au survol et au focus. */
+@utility cell-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+  &:hover:not(:disabled) {
+    border-color: var(--border);
+  }
+  &:focus {
+    border-color: var(--brand);
+    background: var(--surface);
+  }
+  &:disabled {
+    color: var(--text);
+    opacity: 1;
+  }
+}
+
 @utility chip {
   @apply inline-flex items-center gap-1 h-5 px-1.5 rounded text-[11px] font-medium whitespace-nowrap;
 }

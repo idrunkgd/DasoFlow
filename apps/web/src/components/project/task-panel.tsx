@@ -27,6 +27,9 @@ export function CommitInput({
   placeholder,
   disabled,
   type = "text",
+  list,
+  inputRef,
+  advance,
 }: {
   value: string;
   onCommit: (v: string) => void;
@@ -34,20 +37,36 @@ export function CommitInput({
   placeholder?: string;
   disabled?: boolean;
   type?: string;
+  list?: string;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  /** Entrée : valide puis passe au champ suivant du formulaire. */
+  advance?: boolean;
 }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   return (
     <input
+      ref={inputRef}
+      list={list}
       type={type}
-      className={cn("input", className)}
+      className={cn(!className?.includes("cell-input") && "input", className)}
       value={v}
       placeholder={placeholder}
       disabled={disabled}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => v !== value && onCommit(v)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const el = e.target as HTMLInputElement;
+          if (advance) {
+            const scope = el.closest("[data-form-scope]");
+            const fields = scope ? [...scope.querySelectorAll<HTMLElement>("input:not([disabled]),select:not([disabled]),textarea:not([disabled])")] : [];
+            const next = fields[fields.indexOf(el) + 1];
+            if (next) return next.focus();
+          }
+          el.blur();
+        }
         if (e.key === "Escape") {
           setV(value);
           (e.target as HTMLInputElement).blur();

@@ -24,6 +24,8 @@ export interface ProjectDTO {
   calendarId: string;
   color: string;
   budget: number | null;
+  /** Budget initial des achats (commandes matériel). */
+  purchaseBudget: number | null;
   currency: string;
   archived: boolean;
   isTemplate: boolean;
@@ -160,6 +162,31 @@ export interface MemberDTO {
   role: Role;
 }
 
+export type PurchaseStatus = "PLANNED" | "ORDERED" | "RECEIVED" | "INVOICED";
+export const PURCHASE_STATUS: { v: PurchaseStatus; label: string; color: string }[] = [
+  { v: "PLANNED", label: "Prévu", color: "#8B8BA7" },
+  { v: "ORDERED", label: "Commandé", color: "#3434E8" },
+  { v: "RECEIVED", label: "Reçu", color: "#0E9F6E" },
+  { v: "INVOICED", label: "Facturé", color: "#202037" },
+];
+
+/** Achat rattaché à une tâche (son « N+1 » dans le Mind Map) ou au projet (taskId nul). */
+export interface PurchaseDTO {
+  id: string;
+  taskId: string | null;
+  order: number;
+  name: string;
+  /** Montant HT, devise du projet. */
+  amount: number;
+  /** Date de la dépense, AAAA-MM-JJ. */
+  date: string | null;
+  reference: string;
+  supplier: string;
+  status: PurchaseStatus;
+  notes: string;
+}
+export type PurchaseFields = Omit<PurchaseDTO, "id">;
+
 export interface ProjectSnapshot {
   project: ProjectDTO;
   tasks: TaskDTO[];
@@ -171,6 +198,7 @@ export interface ProjectSnapshot {
   labels: LabelDTO[];
   taskLabels: { taskId: string; labelId: string }[];
   mindmap: MindMapDTO[];
+  purchases: PurchaseDTO[];
   members: MemberDTO[];
   /** Avertissements du moteur au niveau projet. */
   scheduleConflicts: { code: string; taskId: string; message: string }[];
