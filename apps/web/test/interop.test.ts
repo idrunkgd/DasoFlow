@@ -66,3 +66,46 @@ describe("OPML / FreeMind", () => {
     expect(imp.tasks[1]!.parentKey).toBe(imp.tasks[0]!.key);
   });
 });
+
+describe("Texte collé → tâches (raccrochage dans le Mind Map)", () => {
+  it("liste indentée (espaces, puces, numérotation) → hiérarchie", async () => {
+    const { parseOutlineText } = await import("@/lib/interop");
+    const imp = parseOutlineText("- Études\n  - Analyse 5j\n  - Architecture\n- 2. Réalisation\n    1.1 Fabrication\n");
+    expect(imp.tasks.map((t) => t.name)).toEqual(["Études", "Analyse 5j", "Architecture", "Réalisation", "Fabrication"]);
+    const by = new Map(imp.tasks.map((t) => [t.name, t]));
+    expect(by.get("Analyse 5j")!.parentKey).toBe(by.get("Études")!.key);
+    expect(by.get("Fabrication")!.parentKey).toBe(by.get("Réalisation")!.key);
+    expect(by.get("Réalisation")!.parentKey).toBeNull();
+  });
+
+  it("copie Excel : la colonne donne le niveau, la cellule suivante la durée", async () => {
+    const { parseOutlineText } = await import("@/lib/interop");
+    const imp = parseOutlineText("Mécanique\t\nConception\t10\n\tPlans détaillés\t3 j\n\tNomenclature\t0\nAssemblage\t4");
+    const by = new Map(imp.tasks.map((t) => [t.name, t]));
+    expect(by.get("Conception")!.durationMin).toBe(10 * 480);
+    expect(by.get("Plans détaillés")!.parentKey).toBe(by.get("Conception")!.key);
+    expect(by.get("Plans détaillés")!.durationMin).toBe(3 * 480);
+    expect(by.get("Nomenclature")!.isMilestone).toBe(true);
+    expect(by.get("Assemblage")!.parentKey).toBeNull();
+  });
+
+  it("tableau Excel avec en-tête « Nom » : colonnes du modèle d'import (niveau, prédécesseurs)", async () => {
+    const { parseOutlineText } = await import("@/lib/interop");
+    const imp = parseOutlineText("ID\tNom\tNiveau\tDurée (j)\tPrédécesseurs\n1\tLot A\t1\t\t\n2\tTâche 1\t2\t5\t\n3\tTâche 2\t2\t3\t2FS+1\n");
+    expect(imp.tasks).toHaveLength(3);
+    expect(imp.links).toEqual([{ predKey: imp.tasks[1]!.key, succKey: imp.tasks[2]!.key, type: "FS", lagMin: 480 }]);
+  });
+
+  it("import raccroché sous une tâche existante", async () => {
+    const { importToOps, parseOutlineText } = await import("@/lib/interop");
+    const { applyOps } = await import("@/lib/ops");
+    const { recompute } = await import("@/lib/schedule");
+    const { emptySnapshot } = await import("./fixtures");
+    let s = recompute(applyOps(emptySnapshot(), [{ op: "task.create", task: { id: "P", parentId: null, order: 1, name: "Existant" } }, { op: "task.create", task: { id: "C", parentId: "P", order: 1, name: "Déjà là" } }]));
+    s = recompute(applyOps(s, importToOps(s, parseOutlineText("Nouveau lot\n  Sous-tâche"), new Map(), "P")));
+    const lot = s.tasks.find((t) => t.name === "Nouveau lot")!;
+    expect(lot.parentId).toBe("P");
+    expect(lot.wbs).toBe("1.2");
+    expect(s.tasks.find((t) => t.name === "Sous-tâche")!.parentId).toBe(lot.id);
+  });
+});

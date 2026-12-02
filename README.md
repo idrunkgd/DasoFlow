@@ -76,6 +76,12 @@ Dans **Administration → Comptes**, l'administrateur crée les comptes de ses c
 
 Les droits sont vérifiés côté serveur. Une affectation explicite dans les membres d'un projet prime (par exemple « Lecteur » pour restreindre un utilisateur sur un projet). Les rôles avancés (Team Leader, Collaborateur, Lecteur, Client externe) restent disponibles en mode expert.
 
+## Importer des tâches dans un projet existant
+
+- **Mind Map, coller une liste** : sélectionnez la tâche de rattachement, puis **Ctrl+V** (⌘V) une liste copiée depuis Excel (la colonne donne le niveau, une cellule numérique après le nom = durée en jours), Word ou un texte indenté. Une copie de tableau avec en-tête « Nom » utilise les colonnes du modèle d'import (Niveau, Durée, Prédécesseurs…). **Ctrl+Z** annule.
+- **Mind Map, bouton Importer** : un fichier Excel, CSV, MS Project XML, OPML, FreeMind ou XMind est importé sous la tâche sélectionnée (ou au premier niveau si rien n'est sélectionné).
+- **Paramètres › Importer** : même import, ajouté à la fin du projet.
+
 ## Achats et budget
 
 - **Mind Map** : sélectionnez une tâche puis **Alt+A** (**⌥A** sur Mac) ou le bouton **Achat**. L'achat devient un nœud sous la tâche (son « N+1 ») et sa fiche s'ouvre : libellé, montant HT, date de dépense, fournisseur, référence, statut (Prévu, Commandé, Reçu, Facturé). **Entrée** passe au champ suivant ; sur un nœud achat, **Entrée** crée l'achat suivant sous la même tâche. Glisser un achat sur une autre tâche change son rattachement. Le bouton **€** masque ou affiche les achats ; en mode projet, chaque branche affiche son total.

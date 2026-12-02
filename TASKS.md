@@ -3,6 +3,7 @@
 Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29/11/2026.
 
 ## Ergonomie ✅
+- ✅ Mind Map : coller une liste (Excel, Word, texte indenté) ou importer un fichier sous la tâche sélectionnée ; copie des branches en texte indenté vers Excel/Word ; correction d'une boucle de rendu en sélection multiple
 - ✅ Comptes en 2 groupes (Utilisateur / Administrateur) avec droits côté serveur ; « Mon compte » (changement de mot de passe) ; plus de fenêtres prompt() dans l'administration
 - ✅ Achats : nœuds dans le Mind Map (Alt+A), fiche de saisie, glisser pour rattacher, totaux par branche ; onglet Achats (budget, engagé, reste, cumul, mensuel, tableau éditable, lots, export Excel/CSV) ; migration 0001
 - ✅ Mode simple par défaut (navigation, onglets, Gantt à 6 colonnes, panneau de tâche épuré, création de projet avec code automatique) ; mode expert en un clic

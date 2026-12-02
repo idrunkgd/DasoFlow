@@ -43,24 +43,26 @@ export interface ImportedProject {
 const empty = (): ImportedProject => ({ tasks: [], links: [], resources: [], assignments: [], warnings: [] });
 
 /**
- * Convertit un import en opérations, ajoutées à la fin du projet.
+ * Convertit un import en opérations, ajoutées à la fin du projet ou, avec `under`,
+ * comme dernières sous-tâches d'une tâche existante (raccrochage dans le Mind Map).
  * `resourceIds` associe les clés de ressources importées aux identifiants DasoFlow.
  */
-export function importToOps(snap: ProjectSnapshot, imp: ImportedProject, resourceIds: Map<string, string>): Op[] {
+export function importToOps(snap: ProjectSnapshot, imp: ImportedProject, resourceIds: Map<string, string>, under: string | null = null): Op[] {
   const ids = new Map(imp.tasks.map((t) => [t.key, newId()]));
-  const base = Math.max(0, ...snap.tasks.filter((t) => !t.parentId).map((t) => t.order)) + 1;
+  const base = Math.max(0, ...snap.tasks.filter((t) => t.parentId === under).map((t) => t.order)) + 1;
   const ops: Op[] = [];
   const counters = new Map<string | null, number>();
   for (const t of imp.tasks) {
-    const parentId = t.parentKey ? (ids.get(t.parentKey) ?? null) : null;
-    const n = (counters.get(parentId) ?? 0) + 1;
-    counters.set(parentId, n);
+    const importedParent = t.parentKey ? (ids.get(t.parentKey) ?? null) : null;
+    const parentId = importedParent ?? under;
+    const n = (counters.get(importedParent) ?? 0) + 1;
+    counters.set(importedParent, n);
     ops.push({
       op: "task.create",
       task: {
         id: ids.get(t.key)!,
         parentId,
-        order: parentId ? n : base + n,
+        order: importedParent ? n : base + n,
         name: t.name.slice(0, 500) || "Sans nom",
         durationMin: t.isMilestone ? 0 : Math.max(0, Math.round(t.durationMin ?? 480)),
         durationEstimated: t.durationMin === undefined,
@@ -364,6 +366,47 @@ export function parseTable(rows: string[][]): ImportedProject {
       out.links.push({ predKey, succKey, type, lagMin: m[3] ? Math.round(Number(m[3].replace(/\s/g, "").replace(",", ".")) * 480) : 0 });
     }
   }
+  return out;
+}
+
+/**
+ * Texte collé (Excel, Word, notes, liste à puces) → tâches.
+ *  - Avec une ligne d'en-tête contenant « Nom » (copie d'un tableau Excel) : mêmes colonnes que l'import Excel.
+ *  - Sinon : une tâche par ligne ; la hiérarchie vient de l'indentation (tabulations, espaces)
+ *    ou de la colonne Excel où se trouve le nom ; une cellule numérique après le nom = durée en jours.
+ *  Les puces (-, *, •) et numérotations (1., 1), 1.2) en début de ligne sont retirées.
+ */
+export function parseOutlineText(text: string): ImportedProject {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim());
+  const out = empty();
+  if (!lines.length) return out;
+  const head = lines[0]!.split("\t").map((x) => x.trim().toLowerCase());
+  if (lines[0]!.includes("\t") && head.some((h) => /^(nom|name|tâche|tache|task)\b/.test(h))) {
+    return parseTable(lines.map((l) => l.split("\t").map((c) => c.trim())));
+  }
+  // Les tabulations de tête deviennent des cellules vides (colonne Excel = niveau) ;
+  // les espaces de tête donnent un niveau supplémentaire (largeurs distinctes triées).
+  const indentOf = (cell: string) => /^ */.exec(cell)![0].length;
+  const parsed = lines.map((raw) => {
+    const cells = raw.split("\t");
+    const first = cells.findIndex((c) => c.trim() !== "");
+    return { cells, first, spaces: first >= 0 ? indentOf(cells[first]!) : 0 };
+  });
+  const widths = [...new Set(parsed.map((p) => p.spaces))].sort((a, b) => a - b);
+  const stack: { level: number; key: string }[] = [];
+  parsed.forEach(({ cells, first: firstCell, spaces }, i) => {
+    if (firstCell < 0) return;
+    const level = 1 + firstCell + Math.max(0, widths.indexOf(spaces));
+    const name = cells[firstCell]!.trim().replace(/^(?:[-*•–·]\s+|\d+(?:\.\d+)+\.?\s+|\d+[.)]\s+)+/, "").trim();
+    if (!name) return;
+    const next = cells.slice(firstCell + 1).find((c) => c.trim() !== "");
+    const dur = next ? Number.parseFloat(next.replace(",", ".").replace(/\s*(j|jours?|d|days?)$/i, "")) : NaN;
+    const key = `l${i}`;
+    while (stack.length && stack[stack.length - 1]!.level >= level) stack.pop();
+    const parentKey = stack[stack.length - 1]?.key ?? null;
+    stack.push({ level, key });
+    out.tasks.push({ key, parentKey, name, durationMin: Number.isFinite(dur) && dur >= 0 ? Math.round(dur * 480) : undefined, isMilestone: Number.isFinite(dur) && dur === 0 });
+  });
   return out;
 }
 

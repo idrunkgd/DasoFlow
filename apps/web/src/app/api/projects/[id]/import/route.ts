@@ -11,7 +11,7 @@ import { initialsOf } from "@/lib/utils";
 
 const MAX_BYTES = 15 * 1024 * 1024;
 
-/** Import d'un fichier (MS Project XML, CSV, Excel, OPML, FreeMind, XMind) : tâches ajoutées à la fin du projet. */
+/** Import d'un fichier (MS Project XML, CSV, Excel, OPML, FreeMind, XMind) : tâches ajoutées à la fin du projet ou sous `parentId`. */
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   await assertSameOrigin();
   const { id } = await params;
@@ -67,7 +67,10 @@ export const POST = handle(async (req: Request, { params }: { params: Promise<{ 
   }
 
   const snap = await loadSnapshot(id);
-  const ops = importToOps(snap, imp, resourceIds);
+  // Raccrochage facultatif sous une tâche existante (import depuis le Mind Map).
+  const parentId = typeof form.get("parentId") === "string" && form.get("parentId") ? String(form.get("parentId")) : null;
+  if (parentId && !snap.tasks.some((t) => t.id === parentId)) return NextResponse.json({ error: "Tâche de rattachement introuvable" }, { status: 404 });
+  const ops = importToOps(snap, imp, resourceIds, parentId);
   const r = await commitOps({ projectId: id, userId: user.id, orgId: user.orgId, ops });
   emitProjectChange({ projectId: id, version: r.version, userId: user.id, clientId: "import" });
   return NextResponse.json({ snapshot: r.snapshot, imported: imp.tasks.length, links: imp.links.length, warnings: imp.warnings.slice(0, 50) });

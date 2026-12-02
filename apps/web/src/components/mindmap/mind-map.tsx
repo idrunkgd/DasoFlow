@@ -28,6 +28,7 @@ import {
   Rows3,
   Search,
   ShoppingCart,
+  Upload,
   Sparkles,
   ZoomIn,
   ZoomOut,
@@ -40,6 +41,7 @@ import { isLate } from "@/lib/client/fields";
 import { isPurchaseNode, orderAfter, purchaseIdOf, purchaseNodeId, useProject } from "@/lib/client/store";
 import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type TaskDTO } from "@/lib/model";
 import { formatMoney, purchaseTotalsByTask, summarizePurchases } from "@/lib/purchases";
+import { importToOps, parseOutlineText } from "@/lib/interop";
 import { subtree } from "@/lib/ops";
 import { cn, formatDays, formatWall } from "@/lib/utils";
 import { computeLayout, measureText, type MindLayout } from "./layout";
@@ -481,6 +483,103 @@ function MindMapInner() {
     [visible, layout, positions, focusNode, mm, toggle, store],
   );
 
+  // ---- Presse-papiers : copier des branches, coller une liste (Excel, Word, texte indenté) ----
+  const lastCopied = useRef<string | null>(null);
+  /** Tâche sous laquelle on colle / importe : la tâche sélectionnée (ou celle d'un achat), sinon la racine. */
+  const targetParent = useCallback((): string | null => {
+    const s = store.getState();
+    const f = s.focusId;
+    if (!f || f === ROOT) return null;
+    if (isPurchaseNode(f)) return s.snap!.purchases.find((p) => p.id === purchaseIdOf(f))?.taskId ?? null;
+    return f;
+  }, [store]);
+
+  const pasteText = useCallback(
+    (text: string) => {
+      const s = store.getState();
+      if (!s.can("plan")) return;
+      const parent = targetParent();
+      if (s.clipboard && lastCopied.current !== null && text === lastCopied.current) {
+        const created = s.pasteBranches(parent, orderAfter(s.snap!, parent, null) - 1);
+        if (created.length) s.select(created, created[0]!);
+        return;
+      }
+      const imp = parseOutlineText(text);
+      if (!imp.tasks.length) return;
+      if (imp.tasks.length > 2000) return void toast.error("Collage limité à 2 000 lignes : utilisez le bouton Importer pour un fichier plus grand");
+      const ops = importToOps(s.snap!, imp, new Map(), parent);
+      if (parent && mm.get(parent)?.collapsed) ops.push({ op: "mindmap.update", taskId: parent, patch: { collapsed: false } });
+      if (!s.dispatch(ops, { label: `Coller ${imp.tasks.length} tâches` })) return;
+      const roots = ops.filter((o): o is Extract<typeof o, { op: "task.create" }> => o.op === "task.create" && o.task.parentId === parent).map((o) => o.task.id);
+      s.select(roots, roots[0] ?? null);
+      const where = parent ? `sous « ${s.snap!.tasks.find((t) => t.id === parent)?.name ?? ""} »` : "au premier niveau";
+      toast.success(`${imp.tasks.length} tâche${imp.tasks.length > 1 ? "s" : ""} ajoutée${imp.tasks.length > 1 ? "s" : ""} ${where} (Ctrl+Z pour annuler)`);
+    },
+    [store, targetParent, mm],
+  );
+
+  /**
+   * Presse-papiers fiable dans tous les navigateurs (Safari compris) : au moment du raccourci,
+   * le focus passe sur une zone de texte invisible ; le navigateur y copie ou y colle nativement.
+   */
+  const clipRef = useRef<HTMLTextAreaElement>(null);
+  const outline = useCallback(
+    (ids: string[]) => {
+      const snap = store.getState().snap!;
+      const lines: string[] = [];
+      const walk = (id: string, depth: number) => {
+        const t = snap.tasks.find((x) => x.id === id);
+        if (!t) return;
+        lines.push(`${"\t".repeat(depth)}${t.name}`);
+        snap.tasks.filter((x) => x.parentId === id).sort((a, b) => a.order - b.order).forEach((c) => walk(c.id, depth + 1));
+      };
+      ids.forEach((id) => walk(id, 0));
+      return lines.join("\n");
+    },
+    [store],
+  );
+  const backToMap = () => requestAnimationFrame(() => wrapRef.current?.focus({ preventScroll: true }));
+  /** Ctrl/⌘ + C ou X : copie interne (fidèle) + texte indenté dans le presse-papiers du système. */
+  const clipboardCopy = useCallback(
+    (cut: boolean) => {
+      const s = store.getState();
+      const sel = s.selection.filter((x) => x !== ROOT && !isPurchaseNode(x));
+      const ta = clipRef.current;
+      if (!sel.length || !ta) return;
+      s.copyBranches(sel);
+      const text = outline(s.clipboard?.rootIds ?? sel);
+      lastCopied.current = text;
+      ta.value = text;
+      ta.focus({ preventScroll: true });
+      ta.select();
+      // La copie native a lieu juste après l'événement clavier, sur ce texte sélectionné.
+      setTimeout(() => {
+        if (cut && s.can("plan")) deleteTasks(sel);
+        backToMap();
+      }, 0);
+    },
+    [store, outline],
+  );
+  /** Ctrl/⌘ + V : le collage natif arrive dans la zone invisible (voir onPaste ci-dessous). */
+  const clipboardPaste = useCallback(() => {
+    const ta = clipRef.current;
+    if (!ta || !store.getState().can("plan")) return;
+    ta.value = "";
+    ta.focus({ preventScroll: true });
+    // Si aucun collage n'arrive (presse-papiers vide ou refusé), on colle les branches copiées dans DasoFlow.
+    setTimeout(() => {
+      if (document.activeElement === ta) {
+        const s = store.getState();
+        if (s.clipboard) {
+          const parent = targetParent();
+          const created = s.pasteBranches(parent, orderAfter(s.snap!, parent, null) - 1);
+          if (created.length) s.select(created, created[0]!);
+        }
+        backToMap();
+      }
+    }, 300);
+  }, [store, targetParent]);
+
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
@@ -563,24 +662,13 @@ function MindMapInner() {
           s.redo();
           return;
         }
-        case mod && e.key.toLowerCase() === "c": {
-          e.preventDefault();
-          if (selectedTasks.length) s.copyBranches(selectedTasks);
+        // Copier / couper / coller : la touche n'est pas annulée, le navigateur agit sur la zone de texte invisible.
+        case mod && !e.altKey && (e.key.toLowerCase() === "c" || e.key.toLowerCase() === "x"): {
+          clipboardCopy(e.key.toLowerCase() === "x");
           return;
         }
-        case mod && e.key.toLowerCase() === "x": {
-          e.preventDefault();
-          if (selectedTasks.length && plan) {
-            s.copyBranches(selectedTasks);
-            deleteTasks(selectedTasks);
-          }
-          return;
-        }
-        case mod && e.key.toLowerCase() === "v": {
-          e.preventDefault();
-          if (!plan || !s.clipboard) return;
-          const created = s.pasteBranches(realFocus, orderAfter(s.snap!, realFocus, null) - 1);
-          if (created.length) s.select(created, created[0]!);
+        case mod && !e.altKey && e.key.toLowerCase() === "v": {
+          clipboardPaste();
           return;
         }
         case mod && e.key.toLowerCase() === "d": {
@@ -631,7 +719,7 @@ function MindMapInner() {
         }
       }
     },
-    [navigate, toggle, visible, store, openEditor, showPurchases],
+    [navigate, toggle, visible, store, openEditor, showPurchases, clipboardCopy, clipboardPaste],
   );
 
   const onNodeClick: NodeMouseHandler = useCallback(
@@ -662,6 +750,29 @@ function MindMapInner() {
     },
     [store, openEditor],
   );
+
+  // Import d'un fichier sous la tâche sélectionnée.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    const s = store.getState();
+    const parent = targetParent();
+    const fd = new FormData();
+    fd.append("file", file);
+    if (parent) fd.append("parentId", parent);
+    setImporting(true);
+    const r = await fetch(`/api/projects/${s.snap!.project.id}/import`, { method: "POST", body: fd });
+    setImporting(false);
+    if (fileRef.current) fileRef.current.value = "";
+    const body = (await r.json().catch(() => ({}))) as { error?: string; snapshot?: ProjectSnapshot; imported?: number; warnings?: string[] };
+    if (!r.ok || !body.snapshot) return void toast.error(body.error ?? "Import impossible");
+    s.replaceSnapshot(body.snapshot);
+    const where = parent ? `sous « ${body.snapshot.tasks.find((t) => t.id === parent)?.name ?? ""} »` : "au premier niveau";
+    toast.success(`${body.imported} tâche${(body.imported ?? 0) > 1 ? "s" : ""} importée${(body.imported ?? 0) > 1 ? "s" : ""} ${where}`, {
+      description: body.warnings?.length ? `${body.warnings.length} avertissement(s) : ${body.warnings.slice(0, 2).join(" · ")}` : undefined,
+    });
+  };
 
   // Glisser-déposer d'une branche sur une autre tâche : elle en devient la dernière sous-tâche.
   const [dragPreview, setDragPreview] = useState<Map<string, { x: number; y: number }> | null>(null);
@@ -777,6 +888,41 @@ function MindMapInner() {
         <button className="btn-icon" data-active={showPurchases} onClick={() => setShowPurchases((v) => !v)} title={showPurchases ? "Masquer les achats" : `Afficher les achats (${snap.purchases.length})`} aria-label="Afficher les achats">
           <span className="text-[12px] font-semibold leading-none">€</span>
         </button>
+        <div className="w-px h-5 bg-line mx-1" />
+        <textarea
+          ref={clipRef}
+          aria-hidden
+          tabIndex={-1}
+          className="fixed -left-[9999px] top-0 w-px h-px opacity-0"
+          onPaste={(e) => {
+            e.preventDefault();
+            const text = e.clipboardData.getData("text/plain");
+            if (text.trim()) pasteText(text);
+            else {
+              const s = store.getState();
+              if (s.clipboard) {
+                const parent = targetParent();
+                const created = s.pasteBranches(parent, orderAfter(s.snap!, parent, null) - 1);
+                if (created.length) s.select(created, created[0]!);
+              }
+            }
+            backToMap();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") backToMap();
+          }}
+          readOnly={false}
+          defaultValue=""
+        />
+        <input ref={fileRef} type="file" accept=".xlsx,.csv,.txt,.xml,.opml,.mm,.xmind" className="hidden" onChange={(e) => void importFile(e.target.files?.[0])} data-testid="mm-import-file" />
+        <button
+          className="btn-ghost"
+          disabled={!store.getState().can("plan") || importing}
+          onClick={() => fileRef.current?.click()}
+          title="Importer des tâches (Excel, CSV, MS Project XML, OPML, FreeMind, XMind) sous la tâche sélectionnée. Astuce : vous pouvez aussi copier une liste depuis Excel ou Word et la coller ici (Ctrl+V)."
+        >
+          <Upload className="size-3.5" /> Importer
+        </button>
         <div className="relative">
           <button className="btn-icon" disabled={!focusTask} onClick={() => setPaletteOpen((o) => !o)} title="Couleur et icône de la branche">
             <Palette className="size-3.5" />
@@ -878,7 +1024,12 @@ function MindMapInner() {
           onNodeDragStop={onNodeDragStop}
           onPaneClick={() => store.getState().select([], null)}
           onSelectionChange={({ nodes: ns }) => {
-            if (ns.length > 1) store.getState().select(ns.map((n) => n.id));
+            if (ns.length <= 1) return;
+            // Ne met à jour que si la sélection change réellement (sinon boucle avec React Flow).
+            const cur = store.getState().selection;
+            const ids = ns.map((n) => n.id);
+            if (ids.length === cur.length && ids.every((x) => cur.includes(x))) return;
+            store.getState().select(ids);
           }}
           panOnDrag={[1, 2]}
           panActivationKeyCode="Space"
@@ -912,13 +1063,13 @@ function MindMapInner() {
         />
         {snap.tasks.length === 0 && (
           <div className="absolute inset-x-0 top-[58%] text-center text-muted pointer-events-none">
-            Sélectionnez le projet puis appuyez sur <span className="kbd">Tab</span> pour créer la première tâche.
+            Sélectionnez le projet puis appuyez sur <span className="kbd">Tab</span> pour créer la première tâche, ou collez une liste (<span className="kbd">Ctrl+V</span>).
           </div>
         )}
         {help && <ShortcutHelp onClose={() => setHelp(false)} />}
         <div className="absolute left-3 bottom-3 text-[11px] text-muted flex items-center gap-1.5 pointer-events-none">
           <ListTree className="size-3.5" />
-          {snap.tasks.length} tâches{snap.purchases.length ? ` · ${snap.purchases.length} achats` : ""} · <span className="kbd">Entrée</span> sœur · <span className="kbd">Tab</span> enfant · <span className="kbd">Alt+A</span> achat · <span className="kbd">F2</span> renommer
+          {snap.tasks.length} tâches{snap.purchases.length ? ` · ${snap.purchases.length} achats` : ""} · <span className="kbd">Entrée</span> sœur · <span className="kbd">Tab</span> enfant · <span className="kbd">Alt+A</span> achat · <span className="kbd">Ctrl+V</span> coller une liste · <span className="kbd">F2</span> renommer
         </div>
       </div>
     </div>
@@ -970,6 +1121,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["Suppr", "Supprimer (confirmation si sous-tâches)"],
     ["Ctrl/⌘ + Z / Maj + Z", "Annuler / rétablir"],
     ["Ctrl/⌘ + C / X / V", "Copier / couper / coller une branche"],
+    ["Ctrl/⌘ + V (liste copiée)", "Coller une liste Excel / Word / texte indenté sous la tâche"],
     ["Ctrl/⌘ + D", "Dupliquer"],
     ["Ctrl/⌘ + .", "Replier / déployer"],
     ["Ctrl/⌘ + I, double-clic", "Ouvrir le détail (tâche ou achat)"],
