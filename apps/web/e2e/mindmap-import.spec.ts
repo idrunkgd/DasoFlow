@@ -106,3 +106,53 @@ test("Mind Map : Ctrl+C / Ctrl+V d'une branche vers une autre tâche (et texte d
   await page.keyboard.press("Enter");
   await expect(node("Nouvelle")).toBeVisible();
 });
+
+test("Mind Map : après un collage, un clic désélectionne ; la sélection au rectangle fonctionne", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page, { expert: false });
+  const id = await createProject(page, `SEL-${Date.now().toString(36).toUpperCase()}`);
+  await page.request.post(`/api/projects/${id}/ops`, {
+    data: { clientId: "e2e", ops: [{ op: "task.create", task: { id: randomUUID(), parentId: null, order: 1, name: "Lot A" } }, { op: "task.create", task: { id: randomUUID(), parentId: null, order: 2, name: "Lot B" } }] },
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  await page.goto(`/projects/${id}/mindmap`);
+  const node = (name: string) => page.locator("[data-node-id]").filter({ hasText: new RegExp(`^${name}`) });
+  const selected = page.locator(".react-flow__node.selected");
+  await node("Lot A").click();
+  await page.evaluate(() => navigator.clipboard.writeText("Un\nDeux\nTrois"));
+  await page.keyboard.press("Control+v");
+  await expect(selected).toHaveCount(3);
+  await node("Lot B").click();
+  await expect(selected).toHaveCount(1);
+  await page.mouse.click(300, 700);
+  await expect(selected).toHaveCount(0);
+
+  // Rectangle de sélection autour des deux lots
+  const a = (await node("Lot A").boundingBox())!;
+  const b = (await node("Lot B").boundingBox())!;
+  await page.mouse.move(Math.min(a.x, b.x) - 30, Math.min(a.y, b.y) - 30);
+  await page.mouse.down();
+  await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 30, Math.max(a.y + a.height, b.y + b.height) + 30, { steps: 10 });
+  await page.mouse.up();
+  await expect(selected).toHaveCount(2);
+  await page.mouse.click(300, 700);
+  await expect(selected).toHaveCount(0);
+});
+
+test("Mind Map : le nom complet d'un nœud tronqué s'affiche au survol", async ({ page }) => {
+  await login(page, { expert: false });
+  const id = await createProject(page, `LNG-${Date.now().toString(36).toUpperCase()}`);
+  const long = "Rédaction du dossier d'analyse fonctionnelle détaillée de la cellule robotisée avec le client";
+  await page.request.post(`/api/projects/${id}/ops`, {
+    data: { clientId: "e2e", ops: [{ op: "task.create", task: { id: randomUUID(), parentId: null, order: 1, name: long } }, { op: "task.create", task: { id: randomUUID(), parentId: null, order: 2, name: "Court" } }] },
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  await page.goto(`/projects/${id}/mindmap`);
+  const n = page.locator("[data-node-id]").filter({ hasText: "Rédaction du dossier" });
+  await n.locator("span.truncate").hover();
+  await expect(page.getByRole("tooltip")).toHaveText(long);
+  await page.screenshot({ path: "e2e/screens/mindmap-hover-label.png" });
+  // Pas de bulle pour un nom entièrement visible
+  await page.locator("[data-node-id]").filter({ hasText: /^Court/ }).locator("span.truncate").hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+});

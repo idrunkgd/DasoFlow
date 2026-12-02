@@ -82,6 +82,10 @@ Les droits sont vérifiés côté serveur. Une affectation explicite dans les me
 - **Mind Map, bouton Importer** : un fichier Excel, CSV, MS Project XML, OPML, FreeMind ou XMind est importé sous la tâche sélectionnée (ou au premier niveau si rien n'est sélectionné).
 - **Paramètres › Importer** : même import, ajouté à la fin du projet.
 
+## Kanban : choisir les cartes affichées
+
+Liste **Cartes** de la barre du Kanban : « Tâches finales » (par défaut) ou « Niveau N ». Avec une structure Workpackage › Livrable › Tâche, choisissez **Niveau 3** pour ne voir que les tâches. Le bouton **Jalons** les masque ou les affiche ; **Regrouper par › Niveau supérieur** crée une colonne par livrable. Chaque carte rappelle ses niveaux supérieurs. Ces choix sont mémorisés par projet.
+
 ## Achats et budget
 
 - **Mind Map** : sélectionnez une tâche puis **Alt+A** (**⌥A** sur Mac) ou le bouton **Achat**. L'achat devient un nœud sous la tâche (son « N+1 ») et sa fiche s'ouvre : libellé, montant HT, date de dépense, fournisseur, référence, statut (Prévu, Commandé, Reçu, Facturé). **Entrée** passe au champ suivant ; sur un nœud achat, **Entrée** crée l'achat suivant sous la même tâche. Glisser un achat sur une autre tâche change son rattachement. Le bouton **€** masque ou affiche les achats ; en mode projet, chaque branche affiche son total.

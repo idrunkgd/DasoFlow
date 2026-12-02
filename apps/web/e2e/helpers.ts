@@ -21,3 +21,11 @@ export async function createProject(page: Page, code: string) {
   expect(res.status()).toBe(201);
   return ((await res.json()) as { id: string }).id;
 }
+
+/** Ouvre une vue du projet de démonstration (indépendant du nombre de projets affichés à l'accueil). */
+export async function openDemo(page: Page, view = "overview") {
+  const list = (await (await page.request.get("/api/projects")).json()) as { projects: { id: string; name: string }[] };
+  const demo = list.projects.find((p) => p.name === "Développement d'une cellule robotisée");
+  expect(demo, "projet de démonstration introuvable").toBeTruthy();
+  await page.goto(`/projects/${demo!.id}/${view}`);
+}

@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./helpers";
+import { login, openDemo } from "./helpers";
 
 test("export PDF du Gantt (A3 et A4) depuis le projet de démonstration", async ({ page }) => {
   await login(page, { expert: false });
-  await page.getByRole("link", { name: "Développement d'une cellule robotisée" }).click();
-  await page.getByRole("link", { name: "Gantt" }).click();
+  await openDemo(page, "gantt");
   await expect(page.getByRole("grid", { name: "Tableau des tâches" })).toBeVisible();
 
   for (const [label, file] of [
@@ -21,8 +20,7 @@ test("export PDF du Gantt (A3 et A4) depuis le projet de démonstration", async 
 test("menu PDF entièrement visible même sur un écran étroit (non coupé par la barre d'outils)", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 700 });
   await login(page, { expert: false });
-  await page.getByRole("link", { name: "Développement d'une cellule robotisée" }).click();
-  await page.getByRole("link", { name: "Gantt" }).click();
+  await openDemo(page, "gantt");
   await page.getByRole("button", { name: "PDF", exact: true }).click();
   const items = page.getByRole("menuitem");
   await expect(items).toHaveCount(3);

@@ -223,7 +223,21 @@ function MindMapInner() {
 
   // Mode contrôlé : on conserve les dimensions mesurées par React Flow (minimap, glisser-déposer, ajustement).
   const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
+  const boxSelecting = useRef(false);
+  const boxSet = useRef<Set<string>>(new Set());
   const onNodesChange = useCallback((changes: NodeChange[]) => {
+    // Sélection au rectangle : React Flow propose des changements « select » que l'on reporte dans DasoFlow.
+    if (boxSelecting.current) {
+      const sels = changes.filter((c): c is Extract<NodeChange, { type: "select" }> => c.type === "select");
+      if (sels.length) {
+        for (const c of sels) {
+          if (c.selected && c.id !== ROOT) boxSet.current.add(c.id);
+          else boxSet.current.delete(c.id);
+        }
+        const ids = [...boxSet.current];
+        useProject.getState().select(ids, ids[ids.length - 1] ?? null);
+      }
+    }
     const dims = changes.filter((c): c is Extract<NodeChange, { type: "dimensions" }> => c.type === "dimensions" && !!c.dimensions);
     if (!dims.length) return;
     setMeasured((prev) => {
@@ -1023,13 +1037,14 @@ function MindMapInner() {
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
           onPaneClick={() => store.getState().select([], null)}
-          onSelectionChange={({ nodes: ns }) => {
-            if (ns.length <= 1) return;
-            // Ne met à jour que si la sélection change réellement (sinon boucle avec React Flow).
-            const cur = store.getState().selection;
-            const ids = ns.map((n) => n.id);
-            if (ids.length === cur.length && ids.every((x) => cur.includes(x))) return;
-            store.getState().select(ids);
+          // La sélection est pilotée par DasoFlow ; React Flow ne la modifie que pendant une sélection au rectangle.
+          onSelectionStart={() => {
+            boxSelecting.current = true;
+            boxSet.current = new Set();
+          }}
+          onSelectionEnd={() => {
+            setTimeout(() => (boxSelecting.current = false), 0);
+            wrapRef.current?.focus({ preventScroll: true });
           }}
           panOnDrag={[1, 2]}
           panActivationKeyCode="Space"

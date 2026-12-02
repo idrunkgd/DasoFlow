@@ -17,7 +17,7 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export const ICONS = { flag: Flag, star: Star, alert: AlertTriangle, done: CheckCircle2, tool: Wrench, cpu: Cpu, robot: Bot, safety: Shield, truck: Truck, doc: FileText, power: Zap } as const;
@@ -51,6 +51,36 @@ export interface MindNodeData {
   overBudget?: boolean;
 }
 
+/**
+ * Libellé tronqué à l'affichage : au survol, une bulle montre le texte complet
+ * (uniquement s'il est réellement coupé).
+ */
+function TruncLabel({ text, placeholder, className, hidden, extra }: { text: string; placeholder: string; className: string; hidden?: boolean; extra?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <span
+        ref={ref}
+        className={cn(className, "truncate", !text && "text-muted italic", hidden && "invisible")}
+        onMouseEnter={() => {
+          const el = ref.current;
+          if (el && text && el.scrollWidth > el.clientWidth + 1) setOpen(true);
+        }}
+        onMouseLeave={() => setOpen(false)}
+      >
+        {text || placeholder}
+      </span>
+      {open && (
+        <span role="tooltip" className="pointer-events-none absolute left-0 top-full mt-1.5 z-50 w-max max-w-[380px] whitespace-normal break-words rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-[12.5px] font-medium leading-snug text-white shadow-[var(--shadow-pop)] dark:bg-surface-3 dark:text-fg">
+          {text}
+          {extra && <span className="block mt-0.5 text-[11px] font-normal opacity-75">{extra}</span>}
+        </span>
+      )}
+    </>
+  );
+}
+
 function PurchaseNode({ id, d }: { id: string; d: MindNodeData }) {
   const p = d.purchase!;
   const src = d.layout === "horizontal" ? Position.Right : Position.Bottom;
@@ -72,7 +102,7 @@ function PurchaseNode({ id, d }: { id: string; d: MindNodeData }) {
         <span className="grid place-items-center size-[18px] rounded-full shrink-0 text-white" style={{ background: p.status.color }} title={p.status.label}>
           <ShoppingCart className="size-[11px]" />
         </span>
-        <span className={cn("text-[12.5px] font-medium truncate max-w-[200px]", !d.label && "text-muted italic", d.editing && "invisible")}>{d.label || "Nouvel achat"}</span>
+        <TruncLabel text={d.label} placeholder="Nouvel achat" className="text-[12.5px] font-medium max-w-[200px]" hidden={d.editing} extra={[p.amount, p.supplier].filter(Boolean).join(" · ")} />
         <span className="text-[12.5px] font-semibold tabular whitespace-nowrap">{p.amount}</span>
       </div>
       {d.details && (
@@ -112,9 +142,7 @@ function MindNodeImpl({ id, data }: NodeProps) {
       <div className="flex items-center gap-1.5 min-w-0">
         {d.isMilestone && <Diamond className="size-3 shrink-0" style={{ color: d.color }} fill="currentColor" />}
         {Icon && <Icon className="size-3.5 shrink-0" style={{ color: d.isRoot ? undefined : d.color }} />}
-        <span className={cn("font-medium truncate max-w-[260px]", d.isRoot ? "text-[14px]" : "text-[13px]", !d.label && "text-muted italic", d.editing && "invisible")}>
-          {d.label || "Sans nom"}
-        </span>
+<TruncLabel text={d.label} placeholder="Sans nom" className={cn("font-medium max-w-[260px]", d.isRoot ? "text-[14px]" : "text-[13px]")} hidden={d.editing} />
         {d.critical && d.details && !d.isRoot && <span className="size-1.5 rounded-full bg-[var(--bar-critical)] shrink-0" title="Critique" />}
         {d.late && !d.isRoot && <AlertTriangle className="size-3 text-warning shrink-0" aria-label="En retard" />}
         {d.purchasesTotal && (

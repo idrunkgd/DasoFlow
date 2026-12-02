@@ -3,6 +3,8 @@
 Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29/11/2026.
 
 ## Ergonomie ✅
+- ✅ Kanban : cartes « Tâches finales » ou « Niveau N » (ex. WP › Livrable › Tâche → niveau 3), jalons masquables, regroupement par niveau supérieur, fil d'Ariane sur les cartes, préférences mémorisées par projet
+- ✅ Mind Map : nom complet au survol d'un nœud tronqué ; sélection corrigée après collage ; sélection au rectangle ; copier-coller fiable (Safari, navigateur intégré)
 - ✅ Mind Map : coller une liste (Excel, Word, texte indenté) ou importer un fichier sous la tâche sélectionnée ; copie des branches en texte indenté vers Excel/Word ; correction d'une boucle de rendu en sélection multiple
 - ✅ Comptes en 2 groupes (Utilisateur / Administrateur) avec droits côté serveur ; « Mon compte » (changement de mot de passe) ; plus de fenêtres prompt() dans l'administration
 - ✅ Achats : nœuds dans le Mind Map (Alt+A), fiche de saisie, glisser pour rattacher, totaux par branche ; onglet Achats (budget, engagé, reste, cumul, mensuel, tableau éditable, lots, export Excel/CSV) ; migration 0001

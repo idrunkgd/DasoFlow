@@ -1,14 +1,16 @@
 "use client";
 
-import { AlertTriangle, Diamond, Filter } from "lucide-react";
-import { useMemo, useState } from "react";
+import { AlertTriangle, ChevronRight, Diamond, Filter, Layers } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import { isLate } from "@/lib/client/fields";
 import { useProject } from "@/lib/client/store";
 import type { TaskDTO } from "@/lib/model";
 import { cn, formatWall } from "@/lib/utils";
 
-type GroupBy = "status" | "assignee" | "priority" | "package";
+type GroupBy = "status" | "assignee" | "priority" | "package" | "parent";
+/** Cartes affichées : éléments finaux (tous niveaux) ou un niveau précis du WBS. */
+type Level = "leaves" | number;
 
 const PRIORITY_BANDS = [
   { key: "high", label: "Haute (≥ 700)", test: (p: number) => p >= 700, color: "#EF4444" },
@@ -34,17 +36,57 @@ export function Kanban() {
   const [over, setOver] = useState<string | null>(null);
   const [onlyLate, setOnlyLate] = useState(false);
   const [labelFilter, setLabelFilter] = useState<string>("");
+  const [level, setLevel] = useState<Level>("leaves");
+  const [showMilestones, setShowMilestones] = useState(true);
+
+  // Préférences d'affichage mémorisées par projet (navigateur).
+  const prefKey = `df_kanban_${snap.project.id}`;
+  const prefsLoaded = useRef(false);
+  useEffect(() => {
+    prefsLoaded.current = false;
+    try {
+      const p = JSON.parse(localStorage.getItem(prefKey) ?? "{}") as { level?: Level; milestones?: boolean; groupBy?: GroupBy };
+      if (p.level !== undefined) setLevel(p.level);
+      if (p.milestones !== undefined) setShowMilestones(p.milestones);
+      if (p.groupBy) setGroupBy(p.groupBy);
+    } catch {
+      /* ignore */
+    }
+    prefsLoaded.current = true;
+  }, [prefKey]);
+  useEffect(() => {
+    if (!prefsLoaded.current) return;
+    try {
+      localStorage.setItem(prefKey, JSON.stringify({ level, milestones: showMilestones, groupBy }));
+    } catch {
+      /* ignore */
+    }
+  }, [prefKey, level, showMilestones, groupBy]);
+
+  const maxLevel = useMemo(() => Math.max(1, ...snap.tasks.map((t) => t.outlineLevel)), [snap.tasks]);
+  const byId = useMemo(() => new Map(snap.tasks.map((t) => [t.id, t])), [snap.tasks]);
+  /** Fil d'Ariane des niveaux supérieurs (ex. « WP2 › Livrable 2.1 »). */
+  const pathOf = (t: TaskDTO) => {
+    const names: string[] = [];
+    let p = t.parentId ? byId.get(t.parentId) : undefined;
+    while (p) {
+      names.unshift(p.name);
+      p = p.parentId ? byId.get(p.parentId) : undefined;
+    }
+    return names;
+  };
 
   const leaves = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return snap.tasks.filter(
       (t) =>
-        !t.isSummary &&
+        (level === "leaves" ? !t.isSummary : t.outlineLevel === level) &&
+        (showMilestones || !t.isMilestone) &&
         (!q || t.name.toLowerCase().includes(q)) &&
         (!onlyLate || isLate(t)) &&
         (!labelFilter || snap.taskLabels.some((l) => l.taskId === t.id && l.labelId === labelFilter)),
     );
-  }, [snap.tasks, snap.taskLabels, filter, onlyLate, labelFilter]);
+  }, [snap.tasks, snap.taskLabels, filter, onlyLate, labelFilter, level, showMilestones]);
 
   const topAncestor = useMemo(() => {
     const byId = new Map(snap.tasks.map((t) => [t.id, t]));
@@ -74,13 +116,20 @@ export function Kanban() {
           .filter((c) => c.tasks.length > 0),
       ];
     }
+    if (groupBy === "parent") {
+      // Une colonne par niveau supérieur direct (ex. par livrable), dans l'ordre du WBS.
+      const parents = [...new Set(leaves.map((t) => t.parentId))]
+        .map((id) => (id ? byId.get(id) ?? null : null))
+        .sort((a, b) => (a?.wbs ?? "").localeCompare(b?.wbs ?? "", undefined, { numeric: true }));
+      return parents.map((p) => ({ key: p?.id ?? "", label: p ? `${p.wbs} ${p.name}` : "Premier niveau", color: p ? "#3434E8" : "#9394a6", tasks: leaves.filter((t) => t.parentId === (p?.id ?? null)) }));
+    }
     if (groupBy === "priority") return PRIORITY_BANDS.map((b) => ({ key: b.key, label: b.label, color: b.color, tasks: leaves.filter((t) => b.test(t.priority)) }));
     const tops = snap.tasks.filter((t) => !t.parentId && t.isSummary);
     return [
       { key: "", label: "Hors lot", color: "#9394a6", tasks: leaves.filter((t) => !topAncestor.get(t.id)) },
       ...tops.map((p) => ({ key: p.id, label: `${p.wbs} ${p.name}`, color: "#3434E8", tasks: leaves.filter((t) => topAncestor.get(t.id)?.id === p.id) })),
     ].filter((c) => c.key === "" ? c.tasks.length > 0 : true);
-  }, [groupBy, leaves, snap, topAncestor]);
+  }, [groupBy, leaves, snap, topAncestor, byId]);
 
   const drop = (colKey: string) => {
     const t = snap.tasks.find((x) => x.id === dragId);
@@ -92,7 +141,7 @@ export function Kanban() {
       const st = snap.statuses.find((s) => s.id === colKey);
       // Le statut ne modifie jamais les dates. « Terminée » complète l'avancement, rien d'autre.
       const patch: Partial<TaskDTO> = { statusId: colKey || null };
-      if (st?.category === "DONE") patch.percentComplete = 100;
+      if (st?.category === "DONE" && !t.isSummary) patch.percentComplete = 100;
       dispatch([{ op: "task.update", id: t.id, patch }], { label: "Changer le statut" });
     } else if (groupBy === "priority" && canPlan) {
       const value = colKey === "high" ? 800 : colKey === "normal" ? 500 : 200;
@@ -110,8 +159,8 @@ export function Kanban() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface">
-        <span className="text-[11.5px] text-muted mr-1">Regrouper par</span>
+      <div className="h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface overflow-x-auto scroll-thin">
+        <span className="text-[11.5px] text-muted mr-1 whitespace-nowrap">Regrouper par</span>
         <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
           {(
             [
@@ -119,13 +168,31 @@ export function Kanban() {
               ["assignee", "Responsable"],
               ["priority", "Priorité"],
               ["package", "Lot"],
+              ["parent", "Niveau supérieur"],
             ] as const
           ).map(([k, l]) => (
-            <button key={k} className={cn("btn h-6 px-2 text-[11.5px]", groupBy === k ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setGroupBy(k)}>
+            <button key={k} aria-pressed={groupBy === k} className={cn("btn h-6 px-2 text-[11.5px] whitespace-nowrap", groupBy === k ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setGroupBy(k)}>
               {l}
             </button>
           ))}
         </div>
+        <div className="w-px h-5 bg-line mx-1" />
+        <label className="flex items-center gap-1 text-[11.5px] text-muted" title="Choisissez quels éléments du WBS apparaissent comme cartes">
+          <Layers className="size-3.5" />
+          <span className="sr-only">Cartes affichées</span>
+          <select className="input h-7 w-[178px] text-fg" aria-label="Cartes affichées" value={String(level)} onChange={(e) => setLevel(e.target.value === "leaves" ? "leaves" : Number(e.target.value))}>
+            <option value="leaves">Tâches finales</option>
+            {Array.from({ length: maxLevel }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                Niveau {n}
+                {n === maxLevel && maxLevel > 1 ? " (le plus fin)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="btn-ghost" data-active={showMilestones} aria-pressed={showMilestones} onClick={() => setShowMilestones((v) => !v)} title={showMilestones ? "Masquer les jalons" : "Afficher les jalons"}>
+          <Diamond className="size-3" fill={showMilestones ? "currentColor" : "none"} /> Jalons
+        </button>
         <div className="w-px h-5 bg-line mx-1" />
         <div className="relative">
           <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
@@ -142,7 +209,7 @@ export function Kanban() {
         <button className="btn-ghost" onClick={() => setOnlyLate((v) => !v)}>
           <AlertTriangle className={cn("size-3.5", onlyLate && "text-warning")} /> En retard
         </button>
-        <span className="ml-auto text-[11px] text-muted">{leaves.length} cartes · changer de colonne ne modifie pas les dates</span>
+        <span className="ml-auto text-[11px] text-muted whitespace-nowrap">{leaves.length} cartes</span>
       </div>
       <div className="flex-1 min-h-0 overflow-x-auto scroll-thin">
         <div className="h-full flex gap-3 p-3 min-w-max">
@@ -175,6 +242,16 @@ export function Kanban() {
                       onClick={() => openTask(t.id)}
                       className={cn("panel p-2 cursor-pointer hover:border-line-strong transition-colors", dragId === t.id && "opacity-40", t.critical && "border-l-2 border-l-[var(--bar-critical)]")}
                     >
+                      {groupBy !== "parent" && t.parentId && (
+                        <div className="flex items-center gap-0.5 text-[10.5px] text-muted mb-0.5 min-w-0" title={pathOf(t).join(" › ")}>
+                          {pathOf(t).slice(-2).map((n, i, arr) => (
+                            <span key={i} className="flex items-center gap-0.5 min-w-0">
+                              <span className="truncate max-w-[120px]">{n}</span>
+                              {i < arr.length - 1 && <ChevronRight className="size-2.5 shrink-0" />}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex items-start gap-1.5">
                         {t.isMilestone && <Diamond className="size-3 mt-0.5 shrink-0" fill="currentColor" />}
                         <span className="font-medium leading-snug flex-1">{t.name}</span>
@@ -195,7 +272,7 @@ export function Kanban() {
                           {late && <AlertTriangle className="size-3 inline mr-0.5 -mt-0.5" />}
                           {formatWall(t.finish, false, locale)}
                         </span>
-                        <span className="tabular">· {Math.round(t.percentComplete)} %</span>
+                        <span className="tabular">· {Math.round(t.isSummary ? t.rolledPercent : t.percentComplete)} %</span>
                         <span className="ml-auto flex -space-x-1">
                           {who.slice(0, 3).map((r) => (
                             <span key={r.id} title={r.name} className="size-5 rounded-full grid place-items-center text-[8.5px] font-semibold text-white ring-2 ring-[var(--surface)]" style={{ background: r.color }}>
