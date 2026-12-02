@@ -26,11 +26,23 @@ export interface ProjectDTO {
   budget: number | null;
   /** Budget initial des achats (commandes matériel). */
   purchaseBudget: number | null;
+  /** Structure du WBS : nom de chaque niveau et niveau à partir duquel les éléments sont des tâches. */
+  structure: ProjectStructure;
   currency: string;
   archived: boolean;
   isTemplate: boolean;
   nextTaskNum: number;
   version: number;
+}
+
+export interface ProjectStructure {
+  levels: string[];
+  taskLevel: number;
+}
+export const DEFAULT_STRUCTURE: ProjectStructure = { levels: ["Workpackage", "Livrable", "Tâche", "Sous-tâche"], taskLevel: 3 };
+/** Nom du type d'un élément d'après son niveau (au-delà du dernier nom : le dernier nom). */
+export function levelName(st: ProjectStructure, level: number) {
+  return st.levels[Math.min(level, st.levels.length) - 1] ?? `Niveau ${level}`;
 }
 
 /** Champs éditables d'une tâche. */

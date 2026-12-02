@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
 import { useProject } from "@/lib/client/store";
+import { DEFAULT_STRUCTURE, type ProjectStructure } from "@/lib/model";
 import type { ProjectSnapshot } from "@/lib/model";
 
 interface Baseline {
@@ -173,6 +174,8 @@ export function ProjectSettings() {
           </fieldset>
         </Section>
 
+        <StructureSection canEdit={canManage} onSave={(structure) => patch({ structure })} />
+
         {expert && (
         <Section title="Baselines" desc="Instantanés immuables des dates, durées, travail, coûts et affectations. La baseline 0 est affichée dans le Gantt et le tableau de bord.">
           <ul className="mb-3 divide-y divide-line border border-line rounded">
@@ -328,6 +331,82 @@ function Members() {
           </button>
         </div>
       )}
+    </Section>
+  );
+}
+
+
+/** Structure du WBS : nom de chaque niveau et niveau des tâches (cartes du Kanban). */
+function StructureSection({ canEdit, onSave }: { canEdit: boolean; onSave: (s: ProjectStructure) => Promise<unknown> }) {
+  const st = useProject((s) => s.snap!.project.structure);
+  const maxLevel = useProject((s) => Math.max(1, ...s.snap!.tasks.map((t) => t.outlineLevel)));
+  const [levels, setLevels] = useState(st.levels);
+  const [taskLevel, setTaskLevel] = useState(st.taskLevel);
+  useEffect(() => {
+    setLevels(st.levels);
+    setTaskLevel(st.taskLevel);
+  }, [st]);
+  const dirty = JSON.stringify({ levels, taskLevel }) !== JSON.stringify(st);
+  const valid = levels.every((l) => l.trim()) && taskLevel <= levels.length;
+
+  return (
+    <Section
+      title="Structure du projet"
+      desc="Chaque niveau du Mind Map correspond à un type d'élément. Le Kanban affiche par défaut les éléments à partir du niveau des tâches (avec leurs sous-niveaux), même si les niveaux supérieurs n'ont pas encore de contenu."
+    >
+      <div className="space-y-1.5 max-w-[520px]" role="group" aria-label="Noms des niveaux">
+        {levels.map((l, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className="w-[70px] text-[12px] text-muted">Niveau {i + 1}</span>
+            <input
+              className="input h-8 flex-1"
+              value={l}
+              disabled={!canEdit}
+              aria-label={`Nom du niveau ${i + 1}`}
+              onChange={(e) => setLevels(levels.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+            <label className="flex items-center gap-1.5 text-[12px] whitespace-nowrap w-[150px]">
+              <input type="radio" name="task-level" checked={taskLevel === i + 1} disabled={!canEdit} onChange={() => setTaskLevel(i + 1)} />
+              {taskLevel === i + 1 ? <span className="font-medium text-brand">Niveau des tâches</span> : <span className="text-muted">Niveau des tâches</span>}
+            </label>
+          </div>
+        ))}
+        {canEdit && (
+          <div className="flex items-center gap-2 pt-1">
+            <button className="btn-ghost" disabled={levels.length >= 10} onClick={() => setLevels([...levels, `Niveau ${levels.length + 1}`])}>
+              + Ajouter un niveau
+            </button>
+            <button
+              className="btn-ghost"
+              disabled={levels.length <= 1}
+              onClick={() => {
+                setLevels(levels.slice(0, -1));
+                setTaskLevel(Math.min(taskLevel, levels.length - 1));
+              }}
+            >
+              Retirer le dernier
+            </button>
+            <button
+              className="btn-ghost"
+              onClick={() => {
+                setLevels(DEFAULT_STRUCTURE.levels);
+                setTaskLevel(DEFAULT_STRUCTURE.taskLevel);
+              }}
+            >
+              Valeurs par défaut
+            </button>
+            <button className="btn-primary ml-auto" disabled={!dirty || !valid} onClick={() => void onSave({ levels: levels.map((l) => l.trim()), taskLevel })}>
+              <Save className="size-3.5" /> Enregistrer
+            </button>
+          </div>
+        )}
+        {maxLevel > levels.length && (
+          <p className="text-[11.5px] text-muted">
+            Le projet descend jusqu&apos;au niveau {maxLevel} : les niveaux au-delà du {levels.length}
+            <sup>e</sup> prennent le nom « {levels[levels.length - 1]} ».
+          </p>
+        )}
+      </div>
     </Section>
   );
 }

@@ -16,7 +16,7 @@ import {
   TYPE_LABELS,
 } from "@/lib/client/fields";
 import { useProject } from "@/lib/client/store";
-import type { TaskDTO, TaskFields } from "@/lib/model";
+import { levelName, type TaskDTO, type TaskFields } from "@/lib/model";
 import { cn, formatDays, formatHours, formatMoney, formatWall } from "@/lib/utils";
 
 /** Champ texte validé à la perte de focus ou sur Entrée. */
@@ -114,11 +114,12 @@ export function TaskPanel() {
   return (
     <aside className="no-print w-[380px] shrink-0 border-l border-line bg-surface flex flex-col animate-in" aria-label="Détail de la tâche">
       <div className="h-10 flex items-center gap-2 px-3 border-b border-line">
+        <span className="chip bg-brand-soft text-brand">{levelName(snap.project.structure, t.outlineLevel)}</span>
         <span className="font-mono text-[11px] text-muted">
           #{t.num} · {t.wbs}
         </span>
         {t.critical && expert && <span className="chip bg-danger/10 text-danger">Critique</span>}
-        {t.isSummary && <span className="chip bg-surface-2 text-fg-2">Récapitulative</span>}
+        {t.isSummary && expert && <span className="chip bg-surface-2 text-fg-2">Récapitulative</span>}
         {t.isMilestone && (
           <span className="chip bg-surface-2 text-fg-2">
             <Diamond className="size-3" /> Jalon

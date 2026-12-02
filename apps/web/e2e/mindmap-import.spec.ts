@@ -152,6 +152,14 @@ test("Mind Map : le nom complet d'un nœud tronqué s'affiche au survol", async 
   await n.locator("span.truncate").hover();
   await expect(page.getByRole("tooltip")).toHaveText(long);
   await page.screenshot({ path: "e2e/screens/mindmap-hover-label.png" });
+  // Dézoomé : la bulle reste à taille lisible
+  await page.mouse.move(5, 5);
+  for (let i = 0; i < 4; i++) await page.getByTitle("Zoom arrière").click();
+  await page.waitForTimeout(300);
+  await n.locator("span.truncate").hover();
+  await expect(page.getByRole("tooltip")).toHaveText(long);
+  expect(await page.getByRole("tooltip").evaluate((e) => getComputedStyle(e).fontSize)).toBe("12.5px");
+  await page.screenshot({ path: "e2e/screens/mindmap-hover-zoomed.png" });
   // Pas de bulle pour un nom entièrement visible
   await page.locator("[data-node-id]").filter({ hasText: /^Court/ }).locator("span.truncate").hover();
   await expect(page.getByRole("tooltip")).toHaveCount(0);

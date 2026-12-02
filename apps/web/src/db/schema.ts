@@ -142,6 +142,8 @@ export const projects = pgTable(
     budget: numeric("budget", { precision: 14, scale: 2 }),
     /** Budget initial des achats (commandes matériel), comparé aux achats saisis. */
     purchaseBudget: numeric("purchase_budget", { precision: 14, scale: 2 }),
+    /** Noms des niveaux du WBS et niveau des « tâches » (cartes du Kanban). Nul = valeurs par défaut. */
+    structure: jsonb("structure").$type<{ levels: string[]; taskLevel: number } | null>(),
     currency: text("currency").notNull().default("EUR"),
     archived: boolean("archived").notNull().default(false),
     isTemplate: boolean("is_template").notNull().default(false),

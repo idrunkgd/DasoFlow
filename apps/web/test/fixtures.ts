@@ -9,6 +9,7 @@ export function emptySnapshot(): ProjectSnapshot {
       id: "p1", code: "T", name: "Test", description: "", clientId: null, clientName: null, managerId: null,
       startDate: "2026-03-02T08:00", statusDate: null, priority: 500, status: "ACTIVE", calendarId: "cal",
       color: "#3434E8", purchaseBudget: null,
+    structure: { levels: ["Workpackage", "Livrable", "Tâche", "Sous-tâche"], taskLevel: 3 },
     budget: null, currency: "EUR", archived: false, isTemplate: false, nextTaskNum: 1, version: 0,
     },
     tasks: [], dependencies: [], assignments: [],

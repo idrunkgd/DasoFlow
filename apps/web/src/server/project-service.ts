@@ -36,6 +36,7 @@ export async function createProject(args: {
   priority?: number;
   budget?: number | null;
   purchaseBudget?: number | null;
+  structure?: { levels: string[]; taskLevel: number } | null;
 }) {
   const calendarId = await defaultCalendarId(args.orgId);
   return db.transaction(async (tx) => {
@@ -54,6 +55,7 @@ export async function createProject(args: {
         priority: args.priority ?? 500,
         budget: args.budget === null || args.budget === undefined ? null : String(args.budget),
         purchaseBudget: args.purchaseBudget === null || args.purchaseBudget === undefined ? null : args.purchaseBudget.toFixed(2),
+        structure: args.structure ?? null,
       })
       .returning();
     await tx.insert(schema.projectMembers).values({ projectId: p!.id, userId: args.userId, role: "PM" });

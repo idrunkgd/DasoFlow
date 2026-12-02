@@ -18,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 export const ICONS = { flag: Flag, star: Star, alert: AlertTriangle, done: CheckCircle2, tool: Wrench, cpu: Cpu, robot: Bot, safety: Shield, truck: Truck, doc: FileText, power: Zap } as const;
@@ -41,7 +42,7 @@ export interface MindNodeData {
   critical: boolean;
   late: boolean;
   wbs: string;
-  meta: { duration?: string; dates?: string; who?: string[]; status?: { name: string; color: string }; percent?: number; labels?: { name: string; color: string }[] };
+  meta: { kind?: string; duration?: string; dates?: string; who?: string[]; status?: { name: string; color: string }; percent?: number; labels?: { name: string; color: string }[] };
   layout: "horizontal" | "vertical" | "radial";
   onToggle: (id: string) => void;
   /** Nœud « achat » (dépense rattachée à sa tâche parente). */
@@ -53,11 +54,12 @@ export interface MindNodeData {
 
 /**
  * Libellé tronqué à l'affichage : au survol, une bulle montre le texte complet
- * (uniquement s'il est réellement coupé).
+ * (uniquement s'il est réellement coupé). La bulle est rendue au-dessus de toute la page,
+ * à taille lisible quel que soit le zoom du Mind Map.
  */
 function TruncLabel({ text, placeholder, className, hidden, extra }: { text: string; placeholder: string; className: string; hidden?: boolean; extra?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   return (
     <>
       <span
@@ -65,18 +67,26 @@ function TruncLabel({ text, placeholder, className, hidden, extra }: { text: str
         className={cn(className, "truncate", !text && "text-muted italic", hidden && "invisible")}
         onMouseEnter={() => {
           const el = ref.current;
-          if (el && text && el.scrollWidth > el.clientWidth + 1) setOpen(true);
+          if (!el || !text || el.scrollWidth <= el.clientWidth + 1) return;
+          const box = (el.closest("[data-node-id]") ?? el).getBoundingClientRect();
+          setPos({ left: Math.min(box.left, window.innerWidth - 400), top: box.bottom + 6 > window.innerHeight - 60 ? box.top - 6 : box.bottom + 6 });
         }}
-        onMouseLeave={() => setOpen(false)}
+        onMouseLeave={() => setPos(null)}
       >
         {text || placeholder}
       </span>
-      {open && (
-        <span role="tooltip" className="pointer-events-none absolute left-0 top-full mt-1.5 z-50 w-max max-w-[380px] whitespace-normal break-words rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-[12.5px] font-medium leading-snug text-white shadow-[var(--shadow-pop)] dark:bg-surface-3 dark:text-fg">
-          {text}
-          {extra && <span className="block mt-0.5 text-[11px] font-normal opacity-75">{extra}</span>}
-        </span>
-      )}
+      {pos &&
+        createPortal(
+          <span
+            role="tooltip"
+            className="pointer-events-none fixed z-[100] w-max max-w-[380px] whitespace-normal break-words rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-[12.5px] font-medium leading-snug text-white shadow-[var(--shadow-pop)] dark:bg-surface-3 dark:text-fg"
+            style={{ left: Math.max(8, pos.left), top: pos.top, transform: pos.top < (ref.current?.getBoundingClientRect().top ?? 0) ? "translateY(-100%)" : undefined }}
+          >
+            {text}
+            {extra && <span className="block mt-0.5 text-[11px] font-normal opacity-75">{extra}</span>}
+          </span>,
+          document.body,
+        )}
     </>
   );
 }
@@ -156,6 +166,7 @@ function MindNodeImpl({ id, data }: NodeProps) {
       </div>
       {d.details && !d.isRoot && (
         <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted whitespace-nowrap">
+          {d.meta.kind && <span className="font-medium text-fg-2">{d.meta.kind}</span>}
           <span className="font-mono">{d.wbs}</span>
           {d.meta.duration && <span>· {d.meta.duration}</span>}
           {d.meta.dates && <span>· {d.meta.dates}</span>}

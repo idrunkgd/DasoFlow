@@ -5,12 +5,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import { isLate } from "@/lib/client/fields";
 import { useProject } from "@/lib/client/store";
-import type { TaskDTO } from "@/lib/model";
+import { levelName, type TaskDTO } from "@/lib/model";
 import { cn, formatWall } from "@/lib/utils";
 
 type GroupBy = "status" | "assignee" | "priority" | "package" | "parent";
-/** Cartes affichées : éléments finaux (tous niveaux) ou un niveau précis du WBS. */
-type Level = "leaves" | number;
+/**
+ * Cartes affichées : « tasks » = éléments à partir du niveau des tâches (structure du projet),
+ * « leaves » = tous les éléments finaux, ou un niveau précis du WBS.
+ */
+type Level = "tasks" | "leaves" | number;
+const plural = (w: string) => (/[sx]$/i.test(w) ? w : `${w}s`);
 
 const PRIORITY_BANDS = [
   { key: "high", label: "Haute (≥ 700)", test: (p: number) => p >= 700, color: "#EF4444" },
@@ -36,17 +40,18 @@ export function Kanban() {
   const [over, setOver] = useState<string | null>(null);
   const [onlyLate, setOnlyLate] = useState(false);
   const [labelFilter, setLabelFilter] = useState<string>("");
-  const [level, setLevel] = useState<Level>("leaves");
+  const [level, setLevel] = useState<Level>("tasks");
+  const structure = snap.project.structure;
   const [showMilestones, setShowMilestones] = useState(true);
 
   // Préférences d'affichage mémorisées par projet (navigateur).
-  const prefKey = `df_kanban_${snap.project.id}`;
+  const prefKey = `df_kanban2_${snap.project.id}`;
   const prefsLoaded = useRef(false);
   useEffect(() => {
     prefsLoaded.current = false;
     try {
       const p = JSON.parse(localStorage.getItem(prefKey) ?? "{}") as { level?: Level; milestones?: boolean; groupBy?: GroupBy };
-      if (p.level !== undefined) setLevel(p.level);
+      setLevel(p.level ?? "tasks");
       if (p.milestones !== undefined) setShowMilestones(p.milestones);
       if (p.groupBy) setGroupBy(p.groupBy);
     } catch {
@@ -76,17 +81,19 @@ export function Kanban() {
     return names;
   };
 
+  // Aucun élément au niveau des tâches pour l'instant : message d'aide (les niveaux supérieurs restent masqués).
+  const noTaskLevel = level === "tasks" && !snap.tasks.some((t) => t.outlineLevel >= structure.taskLevel);
   const leaves = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return snap.tasks.filter(
       (t) =>
-        (level === "leaves" ? !t.isSummary : t.outlineLevel === level) &&
+        (level === "tasks" ? !t.isSummary && t.outlineLevel >= structure.taskLevel : level === "leaves" ? !t.isSummary : t.outlineLevel === level) &&
         (showMilestones || !t.isMilestone) &&
         (!q || t.name.toLowerCase().includes(q)) &&
         (!onlyLate || isLate(t)) &&
         (!labelFilter || snap.taskLabels.some((l) => l.taskId === t.id && l.labelId === labelFilter)),
     );
-  }, [snap.tasks, snap.taskLabels, filter, onlyLate, labelFilter, level, showMilestones]);
+  }, [snap.tasks, snap.taskLabels, filter, onlyLate, labelFilter, level, showMilestones, structure.taskLevel]);
 
   const topAncestor = useMemo(() => {
     const byId = new Map(snap.tasks.map((t) => [t.id, t]));
@@ -180,14 +187,22 @@ export function Kanban() {
         <label className="flex items-center gap-1 text-[11.5px] text-muted" title="Choisissez quels éléments du WBS apparaissent comme cartes">
           <Layers className="size-3.5" />
           <span className="sr-only">Cartes affichées</span>
-          <select className="input h-7 w-[178px] text-fg" aria-label="Cartes affichées" value={String(level)} onChange={(e) => setLevel(e.target.value === "leaves" ? "leaves" : Number(e.target.value))}>
-            <option value="leaves">Tâches finales</option>
-            {Array.from({ length: maxLevel }, (_, i) => i + 1).map((n) => (
+          <select
+            className="input h-7 w-[200px] text-fg"
+            aria-label="Cartes affichées"
+            value={String(level)}
+            onChange={(e) => setLevel(e.target.value === "leaves" || e.target.value === "tasks" ? e.target.value : Number(e.target.value))}
+          >
+            <option value="tasks">
+              {plural(levelName(structure, structure.taskLevel))}
+              {structure.levels.length > structure.taskLevel ? ` et ${plural(levelName(structure, structure.taskLevel + 1)).toLowerCase()}` : ""}
+            </option>
+            {Array.from({ length: Math.max(maxLevel, structure.levels.length) }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
-                Niveau {n}
-                {n === maxLevel && maxLevel > 1 ? " (le plus fin)" : ""}
+                {plural(levelName(structure, n))} uniquement (niv. {n})
               </option>
             ))}
+            <option value="leaves">Tous les éléments finaux</option>
           </select>
         </label>
         <button className="btn-ghost" data-active={showMilestones} aria-pressed={showMilestones} onClick={() => setShowMilestones((v) => !v)} title={showMilestones ? "Masquer les jalons" : "Afficher les jalons"}>
@@ -211,6 +226,18 @@ export function Kanban() {
         </button>
         <span className="ml-auto text-[11px] text-muted whitespace-nowrap">{leaves.length} cartes</span>
       </div>
+      {noTaskLevel && (
+        <div className="mx-3 mt-3 rounded-md border border-line bg-surface p-3 text-[12.5px] flex items-center gap-3 flex-wrap" role="status">
+          <span>
+            Aucune <b>{levelName(structure, structure.taskLevel).toLowerCase()}</b> (niveau {structure.taskLevel}) pour l&apos;instant : créez-les sous vos {plural(levelName(structure, structure.taskLevel - 1) || "éléments").toLowerCase()} dans le Mind Map (sélection puis <span className="kbd">Tab</span>).
+          </span>
+          {structure.taskLevel > 1 && (
+            <button className="btn-outline ml-auto" onClick={() => setLevel(structure.taskLevel - 1)}>
+              Afficher les {plural(levelName(structure, structure.taskLevel - 1)).toLowerCase()}
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex-1 min-h-0 overflow-x-auto scroll-thin">
         <div className="h-full flex gap-3 p-3 min-w-max">
           {columns.map((c) => (

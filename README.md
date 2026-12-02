@@ -82,9 +82,11 @@ Les droits sont vérifiés côté serveur. Une affectation explicite dans les me
 - **Mind Map, bouton Importer** : un fichier Excel, CSV, MS Project XML, OPML, FreeMind ou XMind est importé sous la tâche sélectionnée (ou au premier niveau si rien n'est sélectionné).
 - **Paramètres › Importer** : même import, ajouté à la fin du projet.
 
-## Kanban : choisir les cartes affichées
+## Structure du projet et Kanban
 
-Liste **Cartes** de la barre du Kanban : « Tâches finales » (par défaut) ou « Niveau N ». Avec une structure Workpackage › Livrable › Tâche, choisissez **Niveau 3** pour ne voir que les tâches. Le bouton **Jalons** les masque ou les affiche ; **Regrouper par › Niveau supérieur** crée une colonne par livrable. Chaque carte rappelle ses niveaux supérieurs. Ces choix sont mémorisés par projet.
+Chaque niveau du Mind Map a un type : par défaut **1 = Workpackage, 2 = Livrable, 3 = Tâche, 4 = Sous-tâche** (renommables par projet dans **Paramètres › Structure du projet**, qui définit aussi le « niveau des tâches »). Le type s'affiche dans la fiche et dans le Mind Map en mode projet.
+
+Le **Kanban** affiche par défaut les **tâches et sous-tâches** (à partir du niveau des tâches), jamais les workpackages ni les livrables, même vides. La liste **Cartes** propose aussi « Livrables uniquement », « Workpackages uniquement »… et « Tous les éléments finaux ». Le bouton **Jalons** les masque ; **Regrouper par › Niveau supérieur** crée une colonne par livrable. Ces choix sont mémorisés par projet.
 
 ## Achats et budget
 

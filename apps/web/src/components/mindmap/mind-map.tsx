@@ -39,7 +39,7 @@ import { useUI } from "@/components/providers";
 import { countDescendants, createChild, createPurchase, createSibling, deleteTasks, duplicate, duplicatePurchases, outdent, rename } from "@/lib/client/commands";
 import { isLate } from "@/lib/client/fields";
 import { isPurchaseNode, orderAfter, purchaseIdOf, purchaseNodeId, useProject } from "@/lib/client/store";
-import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type TaskDTO } from "@/lib/model";
+import { levelName, PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type TaskDTO } from "@/lib/model";
 import { formatMoney, purchaseTotalsByTask, summarizePurchases } from "@/lib/purchases";
 import { importToOps, parseOutlineText } from "@/lib/interop";
 import { subtree } from "@/lib/ops";
@@ -191,10 +191,10 @@ function MindMapInner() {
       const ms = v.task.isMilestone ? 16 : 0;
       const base = Math.min(286, measureText(v.task.name || "Sans nom") + 26 + icon + ms + (v.task.critical ? 8 : 0)) + chip;
       const labels = snap.taskLabels.some((l) => l.taskId === v.id) ? 8 : 0;
-      return details ? { width: Math.max(base, 190), height: 50 + labels } : { width: Math.max(base, 70), height: 31 + labels };
+      return details ? { width: Math.max(base, 190 + measureText(levelName(snap.project.structure, v.task.outlineLevel), "500 10.5px 'DM Sans Variable', sans-serif") + 6), height: 50 + labels } : { width: Math.max(base, 70), height: 31 + labels };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [details, mm, snap.project.name, snap.taskLabels, purchaseTotals, currency, snap.purchases],
+    [details, mm, snap.project.name, snap.taskLabels, purchaseTotals, currency, snap.purchases, snap.project.structure],
   );
 
   // Mise en page automatique (asynchrone, les résultats obsolètes sont ignorés).
@@ -202,8 +202,9 @@ function MindMapInner() {
     () =>
       visible
         .map((v) => (v.purchase ? `${v.id}:${v.parentId}:${v.purchase.name}:${v.purchase.amount}:${details ? `${v.purchase.supplier}${v.purchase.reference}${v.purchase.date}` : ""}` : `${v.id}:${v.parentId}:${v.task?.name ?? ""}:${v.task?.isMilestone ? 1 : 0}:${details ? (purchaseTotals.get(v.id) ?? "") : ""}`))
-        .join("|") + `|${layout}|${details}|${details ? purchaseSummary.total : ""}`,
-    [visible, layout, details, purchaseTotals, purchaseSummary.total],
+        .join("|") + `|${layout}|${details}|${details ? `${purchaseSummary.total}|${snap.project.structure.levels.join(",")}` : ""}`,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visible, layout, details, purchaseTotals, purchaseSummary.total, snap.project.structure],
   );
   useEffect(() => {
     const seq = ++layoutSeq.current;
@@ -360,6 +361,7 @@ function MindMapInner() {
           wbs: t?.wbs ?? "",
           meta: t
             ? {
+                kind: levelName(snap.project.structure, t.outlineLevel),
                 duration: t.isSummary ? formatDays(t.computedDurationMin) : t.durationEstimated && !t.start ? undefined : formatDays(t.durationMin),
                 dates: t.start ? `${formatWall(t.start, false, locale)} → ${formatWall(t.finish, false, locale)}` : undefined,
                 who: who.slice(0, 3),

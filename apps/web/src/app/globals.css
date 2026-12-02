@@ -182,11 +182,6 @@ body {
 @utility panel {
   @apply bg-surface border border-line rounded-[var(--radius)];
 }
-/* Le nœud survolé passe au premier plan (bulle du nom complet au-dessus des voisins). */
-.react-flow__node:hover {
-  z-index: 1000 !important;
-}
-
 /* Cellule de tableau éditable : discrète au repos, champ visible au survol et au focus. */
 @utility cell-input {
   width: 100%;

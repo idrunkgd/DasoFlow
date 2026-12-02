@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
-import { EMPTY_COMPUTED, type ProjectSnapshot, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
+import { DEFAULT_STRUCTURE, EMPTY_COMPUTED, type ProjectSnapshot, type ProjectStructure, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
 import { applyOps, type Op } from "@/lib/ops";
 import { recompute } from "@/lib/schedule";
 
@@ -10,6 +10,13 @@ export const fromDbWall = (v: string | null): WallDate | null => (v ? v.replace(
 /** "2026-03-02T08:00" → "2026-03-02 08:00:00" */
 export const toDbWall = (v: WallDate | null): string | null => (v ? `${v.slice(0, 10)} ${v.slice(11, 16) || "00:00"}:00` : null);
 const num = (v: string | null) => (v === null ? null : Number(v));
+
+export function normalizeStructure(v: { levels?: unknown; taskLevel?: unknown } | null | undefined): ProjectStructure {
+  const levels = Array.isArray(v?.levels) ? v!.levels.map((x) => String(x).trim()).filter(Boolean).slice(0, 10) : [];
+  const out = levels.length ? levels : DEFAULT_STRUCTURE.levels;
+  const tl = Number(v?.taskLevel);
+  return { levels: out, taskLevel: Number.isInteger(tl) && tl >= 1 && tl <= 10 ? tl : Math.min(DEFAULT_STRUCTURE.taskLevel, out.length) };
+}
 
 type DbLike = typeof db | Tx;
 
@@ -92,6 +99,7 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
       color: pr.color,
       budget: num(pr.budget),
       purchaseBudget: num(pr.purchaseBudget),
+      structure: normalizeStructure(pr.structure),
       currency: pr.currency,
       archived: pr.archived,
       isTemplate: pr.isTemplate,

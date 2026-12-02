@@ -38,6 +38,11 @@ const Patch = z.object({
   isTemplate: z.boolean().optional(),
   budget: z.number().nonnegative().nullable().optional(),
   purchaseBudget: z.number().nonnegative().max(1e12).nullable().optional(),
+  structure: z
+    .object({ levels: z.array(z.string().trim().min(1).max(40)).min(1).max(10), taskLevel: z.number().int().min(1).max(10) })
+    .refine((v) => v.taskLevel <= v.levels.length, { message: "Le niveau des tâches doit correspondre à un niveau nommé" })
+    .nullable()
+    .optional(),
   calendarId: z.string().uuid().optional(),
 });
 

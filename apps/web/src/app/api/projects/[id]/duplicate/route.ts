@@ -39,6 +39,7 @@ export const POST = handle(async (req: Request, { params }: { params: Promise<{ 
     color: src.project.color,
     budget: src.project.budget,
     purchaseBudget: src.project.purchaseBudget,
+    structure: src.project.structure,
   });
   if (body.asTemplate) await db.update(schema.projects).set({ isTemplate: true }).where(eq(schema.projects.id, p.id));
   const map = new Map(src.tasks.map((t) => [t.id, newId()]));
