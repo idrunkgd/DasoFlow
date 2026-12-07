@@ -48,6 +48,9 @@ export interface TimelineProps {
   onLink: (from: string, to: string) => void;
   /** Mode liaison : clic sur une tâche, puis sur la suivante. */
   linkMode: boolean;
+  /** Tâche source du lien en cours (partagée avec l'arborescence de gauche). */
+  linkFrom: string | null;
+  onLinkFrom: (id: string | null) => void;
   onExitLinkMode: () => void;
   onDepUpdate: (id: string, patch: Partial<Pick<DependencyDTO, "type" | "lagMin">>) => void;
   onDepDelete: (id: string) => void;
@@ -70,14 +73,12 @@ export function Timeline(p: TimelineProps) {
   const ticks = useMemo(() => buildTicks(p.zoom, p.fromDay, p.toDay, p.locale), [p.zoom, p.fromDay, p.toDay, p.locale]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const linkFrom = p.linkFrom;
+  const setLinkFrom = p.onLinkFrom;
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [depMenu, setDepMenu] = useState<{ id: string; x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    if (!p.linkMode) setLinkFrom(null);
-  }, [p.linkMode]);
 
   useEffect(() => {
     if (!p.linkMode && !depMenu) return;

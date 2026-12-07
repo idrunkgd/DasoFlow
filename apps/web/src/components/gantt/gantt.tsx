@@ -303,10 +303,45 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     [snap.tasks, canEdit, ctx, store],
   );
 
+  const [linkMode, setLinkMode] = useState(false);
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  useEffect(() => {
+    if (!linkMode) setLinkFrom(null);
+  }, [linkMode]);
+  const linkRef = useRef<(from: string, to: string) => void>(() => {});
+
+  /** Amène la barre d'une tâche dans la zone visible du planning (sélection depuis l'arborescence). */
+  const revealBar = useCallback(
+    (id: string) => {
+      const el = rightRef.current;
+      const t = snap.tasks.find((x) => x.id === id);
+      if (!el || !t?.start) return;
+      const px = PX_PER_DAY[zoom];
+      const x1 = (parseLocal(t.start) / 1440 - fromDay) * px;
+      const x2 = t.finish ? (parseLocal(t.finish) / 1440 - fromDay) * px : x1;
+      const left = el.scrollLeft;
+      const right = left + el.clientWidth;
+      if (x1 >= left + 8 && Math.min(x2, x1 + el.clientWidth - 120) <= right - 8) return;
+      el.scrollTo({ left: Math.max(0, x1 - 80), behavior: "smooth" });
+    },
+    [snap.tasks, zoom, fromDay],
+  );
+
   const onCellClick = useCallback(
-    (cell: ActiveCell, e: React.MouseEvent) => {
+    (cell: ActiveCell, e: React.MouseEvent, fromBar = false) => {
       wrapRef.current?.focus();
       const s = store.getState();
+      // Mode liaison : l'arborescence de gauche fonctionne comme les barres (1er clic = source, 2e = successeur).
+      if (linkMode && !fromBar && cell.row !== GHOST && s.can("plan")) {
+        s.select([cell.row], cell.row);
+        setActive({ row: cell.row, col: cell.col === "__row" ? "name" : cell.col });
+        revealBar(cell.row);
+        if (!linkFrom) return setLinkFrom(cell.row);
+        if (linkFrom === cell.row) return setLinkFrom(null);
+        linkRef.current(linkFrom, cell.row);
+        setLinkFrom(cell.row);
+        return;
+      }
       if (cell.row === GHOST) {
         setActive({ row: GHOST, col: "name" });
         startEdit({ row: GHOST, col: "name" });
@@ -324,8 +359,9 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       }
       if (cell.col !== "__row") setActive(cell);
       else setActive({ row: cell.row, col: "name" });
+      if (!fromBar && !e.shiftKey && !e.metaKey && !e.ctrlKey) revealBar(cell.row);
     },
-    [rowIds, store, startEdit],
+    [rowIds, store, startEdit, linkMode, linkFrom, revealBar],
   );
 
   const toggle = useCallback((id: string) => {
@@ -523,7 +559,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     if (snap.dependencies.some((d) => d.predecessorId === to && d.successorId === from)) return toast.error("Lien impossible : l'autre tâche dépend déjà de celle-ci");
     store.getState().dispatch([{ op: "dep.create", dep: { id: newId(), predecessorId: from, successorId: to, type: "FS", lagMin: 0 } }], { label: "Lier" });
   };
-  const [linkMode, setLinkMode] = useState(false);
+  linkRef.current = onLink;
   const [pdfMenu, setPdfMenu] = useState<{ top: number; right: number } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   useEffect(() => {
@@ -549,7 +585,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       setPdfBusy(false);
     }
   };
-  const onBarSelect = (id: string, e: React.MouseEvent) => onCellClick({ row: id, col: active?.col ?? "name" }, e);
+  const onBarSelect = (id: string, e: React.MouseEvent) => onCellClick({ row: id, col: active?.col ?? "name" }, e, true);
 
   // ---- Séparateur redimensionnable -----------------------------------------------
   const startSplit = (e: React.PointerEvent) => {
@@ -601,7 +637,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
               <IndentIncrease className="size-3.5" />
             </button>
             {withTimeline && (
-              <button className="btn-ghost" data-active={linkMode} onClick={() => setLinkMode((v) => !v)} title="Mode liaison : cliquez sur une tâche puis sur celle qui suit">
+              <button className="btn-ghost" data-active={linkMode} onClick={() => setLinkMode((v) => !v)} title="Mode liaison : cliquez sur une tâche (barre ou ligne de gauche) puis sur celle qui suit">
                 <Spline className="size-3.5" /> Lier
               </button>
             )}
@@ -796,6 +832,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
                 onResize={onResize}
                 onLink={onLink}
                 linkMode={linkMode && canPlan}
+                linkFrom={linkFrom}
+                onLinkFrom={setLinkFrom}
                 onExitLinkMode={() => setLinkMode(false)}
                 onDepUpdate={(id, patch) => store.getState().dispatch([{ op: "dep.update", id, patch }], { label: "Modifier le lien" })}
                 onDepDelete={(id) => store.getState().dispatch([{ op: "dep.delete", id }], { label: "Supprimer le lien" })}
