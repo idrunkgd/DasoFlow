@@ -61,7 +61,7 @@ pnpm --filter @dasoflow/web test:e2e                 # 7 scénarios Playwright (
 
 ## Mode simple / mode expert
 
-Par défaut, DasoFlow s'ouvre en **mode simple** : Vue d'ensemble, Mind Map, Gantt (6 colonnes), Kanban et Paramètres ; le panneau d'une tâche se limite au statut, à l'avancement, à la durée en jours, aux dates, à « Commence après », aux responsables et aux notes.
+Par défaut, DasoFlow s'ouvre en **mode simple** : Vue d'ensemble, Rapport, Mind Map, Gantt (6 colonnes), Kanban et Paramètres ; le panneau d'une tâche se limite au statut, à l'avancement, à la durée en jours, aux dates, à « Commence après », aux responsables et aux notes.
 Le bouton **Mode simple / Mode expert** (en bas de la navigation) affiche tous les paramètres MS Project (types de tâche, Effort Driven, contraintes, chemin critique, marges, baselines, ressources, risques…). Rien n'est perdu en changeant de mode : c'est seulement l'affichage.
 
 ## Comptes : Utilisateur et Administrateur
@@ -93,6 +93,17 @@ Le **Kanban** affiche par défaut les **tâches et sous-tâches** (à partir du 
 - **Mind Map** : sélectionnez une tâche puis **Alt+A** (**⌥A** sur Mac) ou le bouton **Achat**. L'achat devient un nœud sous la tâche (son « N+1 ») et sa fiche s'ouvre : libellé, montant HT, date de dépense, fournisseur, référence, statut (Prévu, Commandé, Reçu, Facturé). **Entrée** passe au champ suivant ; sur un nœud achat, **Entrée** crée l'achat suivant sous la même tâche. Glisser un achat sur une autre tâche change son rattachement. Le bouton **€** masque ou affiche les achats ; en mode projet, chaque branche affiche son total.
 - **Onglet Achats** : budget achats du projet (modifiable par le chef de projet ou un administrateur), total, engagé, reste disponible ou dépassement, cumul dans le temps par rapport au budget, dépenses par mois, tableau complet éditable (tri, filtres par lot et statut), répartition par lot, export **Excel** (avec formules et synthèse) et **CSV**.
 - Les achats n'influencent pas le planning. Supprimer une tâche supprime ses achats (Ctrl+Z les restaure).
+
+## Rapport de statut (slides)
+
+Onglet **Rapport** : génère en un clic les slides de statut du projet, avec aperçu immédiat.
+
+- **Contenu au choix** : page de titre, synthèse globale (indicateurs, météo, faits marquants, décisions attendues), planning et jalons, **un slide par workpackage** (chaque lot peut être inclus ou exclu), chemin critique, budget et achats, points bloquants, tâches en retard, risques, prochaines échéances.
+- **Situation au** : date du rapport (retards et avancement attendu calculés à cette date) ; **horizon** des prochaines échéances : 7 à 60 jours.
+- **Météo** (vert / orange / rouge) calculée automatiquement pour le projet et chaque lot (tâches critiques en retard, glissement vs baseline 0, avancement sous l'attendu, retards, blocages, dépassement du budget achats), avec ses raisons ; le chef de projet peut l'imposer.
+- **Points bloquants** : tâches au statut « Bloqué » ou dont le champ *Obstacles* est rempli.
+- **Export PowerPoint** (formes, textes et tableaux natifs, entièrement modifiables) ou **PDF** (identique à l'aperçu). Les longs tableaux sont paginés automatiquement.
+- Réglages et commentaires mémorisés dans le navigateur, par projet.
 
 ## Raccourcis essentiels
 

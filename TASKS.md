@@ -39,6 +39,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ Mode brainstorming / mode projet (WBS, durée, dates, responsables, statut, avancement, retard)
 - ✅ Dépendances affichées distinctement des liens hiérarchiques
 - ✅ Export PNG / SVG / PDF ; sauvegarde automatique
+- ✅ Nœuds dimensionnés selon le texte : les noms longs passent à la ligne (largeur max 260 px), plus de libellé tronqué
 - ⬜ Notes éditables directement dans le nœud (aujourd'hui via le panneau)
 
 ## Phase 4 — Moteur de planification ✅ (voir SCHEDULING_ENGINE.md)
@@ -57,6 +58,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ 28 colonnes ; masquables, réordonnables (glisser l'en‑tête), redimensionnables, persistées
 - ✅ Indentation (Alt+Maj+→/←), déplacement (Alt+Maj+↑/↓), WBS automatique, ligne de saisie rapide
 - ✅ Barres : déplacement (contrainte « Début au plus tôt »), redimensionnement (durée), création de liens à la souris
+- ✅ Mode liaison utilisable depuis l'arborescence de gauche comme depuis les barres ; sélectionner une ligne fait défiler le planning jusqu'à sa barre
 - ✅ Zoom jour/semaine/mois/trimestre/année, ajustement au projet, aujourd'hui, jours chômés
 - ✅ Chemin critique, marges, baseline 0, ligne de date d'état, filtres (texte, critiques), repli des groupes
 - ✅ Virtualisation verticale (TanStack Virtual), défilement synchronisé, séparateur redimensionnable
@@ -83,6 +85,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ 11 baselines immuables (0–10), affichage dans le Gantt et le tableau de bord
 - ✅ Tableau de bord projet (avancement réel vs attendu, retards, bloquées, jalons, chemin critique, travail, coûts, budget)
 - ✅ Portefeuille multiprojet (frise, avancement, budget)
+- ✅ Rapport de statut : slides au choix (synthèse, planning, un slide par WP, chemin critique, budget, bloquants, retards, risques, échéances), météo auto ou imposée, export PowerPoint modifiable et PDF
 - ✅ Registre des risques + matrice 5×5
 - ⬜ Colonnes d'écart baseline dans le Gantt, comparaison de deux baselines
 

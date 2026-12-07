@@ -14,6 +14,7 @@ import {
   Maximize2,
   Minimize2,
   Network,
+  Presentation,
   Redo2,
   Settings,
   ShieldAlert,
@@ -33,6 +34,7 @@ import { TaskPanel } from "./task-panel";
 
 const TABS: { seg: string; key: MessageKey; icon: typeof List; expert?: boolean }[] = [
   { seg: "overview", key: "view.overview", icon: LayoutDashboard },
+  { seg: "report", key: "view.report", icon: Presentation },
   { seg: "mindmap", key: "view.mindmap", icon: Network },
   { seg: "gantt", key: "view.gantt", icon: GitBranch },
   { seg: "list", key: "view.list", icon: List, expert: true },
