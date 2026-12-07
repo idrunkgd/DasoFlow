@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays, History, KeyRound, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { CalendarDays, Eye, EyeOff, History, KeyRound, Pencil, Plus, RefreshCw, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -57,8 +58,7 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
   const [tab, setTab] = useState<"users" | "calendars" | "audit">("users");
   const { expert } = useUI();
   const [nu, setNu] = useState(EMPTY);
-  const [pwFor, setPwFor] = useState<string | null>(null);
-  const [pw, setPw] = useState("");
+  const [editing, setEditing] = useState<U | null>(null);
   const [calName, setCalName] = useState("");
   const [calId, setCalId] = useState(calendars.find((c) => c.isDefault)?.id ?? calendars[0]?.id ?? "");
   const [ex, setEx] = useState({ name: "", start: "", end: "", working: false });
@@ -66,6 +66,17 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {editing && (
+        <EditUserDialog
+          user={editing}
+          isMe={editing.id === me}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            router.refresh();
+          }}
+        />
+      )}
       <header className="h-11 shrink-0 border-b border-line bg-surface flex items-center gap-1 px-4">
         <h1 className="font-semibold text-[14px] mr-4">Administration</h1>
         {(
@@ -171,37 +182,9 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
                       <input type="checkbox" aria-label={`Compte actif : ${u.name}`} checked={u.active} disabled={u.id === me} onChange={async (e) => (await call("/api/admin/users", "PATCH", { id: u.id, active: e.target.checked })) && router.refresh()} />
                     </td>
                     <td className="px-3 border-b border-line/70 text-right">
-                      {pwFor === u.id ? (
-                        <form
-                          className="inline-flex items-center gap-1.5"
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            if (await call("/api/admin/users", "PATCH", { id: u.id, password: pw })) {
-                              toast.success("Mot de passe modifié, sessions de ce compte fermées");
-                              setPwFor(null);
-                              setPw("");
-                            }
-                          }}
-                        >
-                          <input className="input h-7 w-[220px]" autoFocus type="text" autoComplete="off" placeholder="Nouveau mot de passe (10+ car.)" value={pw} onChange={(e) => setPw(e.target.value)} aria-label={`Nouveau mot de passe pour ${u.name}`} />
-                          <button className="btn-primary h-7" type="submit" disabled={!pw}>
-                            OK
-                          </button>
-                          <button className="btn-ghost h-7" type="button" onClick={() => setPwFor(null)}>
-                            Annuler
-                          </button>
-                        </form>
-                      ) : (
-                        <button
-                          className="btn-ghost h-6"
-                          onClick={() => {
-                            setPwFor(u.id);
-                            setPw("");
-                          }}
-                        >
-                          <KeyRound className="size-3.5" /> Réinitialiser le mot de passe
-                        </button>
-                      )}
+                      <button className="btn-ghost h-6" onClick={() => setEditing(u)} aria-label={`Modifier le compte de ${u.name}`}>
+                        <Pencil className="size-3.5" /> Modifier
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -305,5 +288,124 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
         )}
       </div>
     </div>
+  );
+}
+
+/** Mot de passe conforme à la politique (10+ caractères, lettres et chiffres), sans caractères ambigus. */
+function generatePassword() {
+  const letters = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+  const digits = "23456789";
+  const all = letters + digits;
+  const rnd = (n: number) => {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return a[0]! % n;
+  };
+  const chars = Array.from({ length: 12 }, (_, i) => (i === 0 ? letters : i === 1 ? digits : all)).map((set) => set[rnd(set.length)]!);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = rnd(i + 1);
+    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+  }
+  return chars.join("");
+}
+
+/** Modification d'un compte par un administrateur : nom, e-mail et (facultatif) nouveau mot de passe. */
+function EditUserDialog({ user, isMe, onClose, onSaved }: { user: U; isMe: boolean; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ name: user.name, email: user.email, password: "" });
+  const [show, setShow] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const changed = f.name.trim() !== user.name || f.email.trim().toLowerCase() !== user.email || f.password.length > 0;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changed) return onClose();
+    const body: Record<string, string> = { id: user.id };
+    if (f.name.trim() !== user.name) body.name = f.name.trim();
+    if (f.email.trim().toLowerCase() !== user.email) body.email = f.email.trim();
+    if (f.password) body.password = f.password;
+    setBusy(true);
+    const ok = await call("/api/admin/users", "PATCH", body);
+    setBusy(false);
+    if (!ok) return;
+    const parts = [body.email && "e-mail", body.password && "mot de passe", body.name && "nom"].filter(Boolean).join(", ");
+    toast.success(
+      body.password || body.email
+        ? `Compte de ${f.name.trim()} modifié (${parts}).${isMe ? "" : " Ses sessions ouvertes ont été fermées : communiquez-lui ses nouveaux identifiants."}`
+        : `Compte de ${f.name.trim()} modifié.`,
+    );
+    onSaved();
+  };
+
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 bg-black/25 z-50" />
+        <Dialog.Content className="fixed left-1/2 top-[14%] -translate-x-1/2 w-[440px] max-w-[94vw] z-50 panel shadow-[var(--shadow-pop)] p-5 animate-in">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <Dialog.Title className="font-semibold text-[15px]">Modifier le compte</Dialog.Title>
+              <Dialog.Description className="text-[12.5px] text-muted mt-0.5">
+                {user.name} · {user.email}
+              </Dialog.Description>
+            </div>
+            <Dialog.Close className="btn-icon" aria-label="Fermer">
+              <X className="size-4" />
+            </Dialog.Close>
+          </div>
+          <form className="space-y-3" onSubmit={submit}>
+            <label className="block">
+              <span className="label">Nom</span>
+              <input className="input w-full" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Nom" />
+            </label>
+            <label className="block">
+              <span className="label">E-mail (identifiant de connexion)</span>
+              <input className="input w-full" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} aria-label="E-mail" />
+            </label>
+            <label className="block">
+              <span className="label flex items-center gap-1.5">
+                <KeyRound className="size-3.5" /> Nouveau mot de passe <span className="text-muted font-normal">(laisser vide pour ne pas le changer)</span>
+              </span>
+              <span className="flex gap-1.5">
+                <input
+                  className="input flex-1 font-mono"
+                  type={show ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={f.password}
+                  onChange={(e) => setF({ ...f, password: e.target.value })}
+                  aria-label="Nouveau mot de passe"
+                  placeholder="10 caractères min., lettres et chiffres"
+                />
+                <button type="button" className="btn-icon" onClick={() => setShow((v) => !v)} aria-label={show ? "Masquer" : "Afficher"} title={show ? "Masquer" : "Afficher"}>
+                  {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline h-8"
+                  onClick={() => {
+                    setF({ ...f, password: generatePassword() });
+                    setShow(true);
+                  }}
+                  title="Générer un mot de passe conforme"
+                >
+                  <RefreshCw className="size-3.5" /> Générer
+                </button>
+              </span>
+              {isMe && <span className="text-[11px] text-muted">Pour votre propre compte, vous pouvez aussi passer par « Mon compte ».</span>}
+            </label>
+            {!isMe && (f.password || f.email.trim().toLowerCase() !== user.email) && (
+              <p className="text-[11.5px] text-warning leading-snug">L&apos;utilisateur sera déconnecté de toutes ses sessions et devra se reconnecter avec ses nouveaux identifiants.</p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className="btn-ghost" onClick={onClose}>
+                Annuler
+              </button>
+              <button type="submit" className="btn-primary" disabled={busy || !changed}>
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

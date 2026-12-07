@@ -68,6 +68,8 @@ Le bouton **Mode simple / Mode expert** (en bas de la navigation) affiche tous l
 
 Dans **Administration → Comptes**, l'administrateur crée les comptes de ses collègues (e-mail, nom, groupe, mot de passe initial). Chacun change ensuite son mot de passe en cliquant sur son nom en bas de la navigation (**Mon compte**).
 
+Le bouton **Modifier** d'un compte permet à l'administrateur de changer son **nom**, son **e-mail** (identifiant de connexion, unique) et son **mot de passe** (saisi ou généré). Un changement d'e-mail ou de mot de passe ferme toutes les sessions ouvertes de ce compte ; la modification est tracée dans le journal d'audit (ancien et nouvel e-mail, jamais le mot de passe).
+
 | | Utilisateur | Administrateur |
 |---|---|---|
 | Voir tous les projets, y travailler (tâches, planning, Mind Map, achats, Kanban) | ✅ | ✅ |

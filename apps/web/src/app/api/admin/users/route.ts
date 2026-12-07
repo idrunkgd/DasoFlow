@@ -53,6 +53,7 @@ const Patch = z.object({
   role: Roles.optional(),
   active: z.boolean().optional(),
   name: z.string().trim().min(1).max(160).optional(),
+  email: z.string().trim().email().max(200).optional(),
   password: z.string().max(200).optional(),
   clientId: z.string().uuid().nullable().optional(),
 });
@@ -65,6 +66,18 @@ export const PATCH = handle(async (req: Request) => {
     return NextResponse.json({ error: "Vous ne pouvez pas retirer vos propres droits d'administrateur" }, { status: 400 });
   }
   const set: Partial<typeof schema.users.$inferInsert> = { ...b };
+  let emailChange: { from: string; to: string } | undefined;
+  if (b.email) {
+    const email = b.email.toLowerCase();
+    const [cur] = await db.select({ email: schema.users.email }).from(schema.users).where(and(eq(schema.users.id, id), eq(schema.users.orgId, admin.orgId)));
+    if (!cur) return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+    if (email !== cur.email) {
+      const [taken] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.email, email), ne(schema.users.id, id)));
+      if (taken) return NextResponse.json({ error: "Cette adresse est déjà utilisée par un autre compte" }, { status: 409 });
+      emailChange = { from: cur.email, to: email };
+    }
+    set.email = email;
+  }
   if (password) {
     const err = passwordPolicyError(password);
     if (err) return NextResponse.json({ error: err }, { status: 400 });
@@ -72,8 +85,8 @@ export const PATCH = handle(async (req: Request) => {
   }
   const r = await db.update(schema.users).set(set).where(and(eq(schema.users.id, id), eq(schema.users.orgId, admin.orgId))).returning({ id: schema.users.id });
   if (!r.length) return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
-  // Désactivation ou changement de mot de passe : les sessions ouvertes sont révoquées.
-  if (b.active === false || password) await db.delete(schema.sessions).where(and(eq(schema.sessions.userId, id), ne(schema.sessions.userId, admin.id)));
-  await db.insert(schema.activityLogs).values({ orgId: admin.orgId, userId: admin.id, entity: "user", entityId: id, action: "user.update", diff: { ...b, password: password ? "***" : undefined } });
+  // Désactivation, changement de mot de passe ou d'e-mail : les sessions ouvertes du compte sont révoquées.
+  if (b.active === false || password || emailChange) await db.delete(schema.sessions).where(and(eq(schema.sessions.userId, id), ne(schema.sessions.userId, admin.id)));
+  await db.insert(schema.activityLogs).values({ orgId: admin.orgId, userId: admin.id, entity: "user", entityId: id, action: "user.update", diff: { ...b, email: emailChange, password: password ? "***" : undefined } });
   return NextResponse.json({ ok: true });
 });
