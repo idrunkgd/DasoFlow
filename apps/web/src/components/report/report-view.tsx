@@ -1,29 +1,15 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileDown, Loader2, Presentation, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, FileDown, Loader2, Presentation, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useProject } from "@/lib/client/store";
-import { buildReport, defaultReportOptions, RAG_COLOR, RAG_LABEL, REPORT_SECTIONS, todayIso, type Rag, type ReportOptions, type RiskInput } from "@/lib/report";
+import { buildReport, defaultReportOptions, RAG_COLOR, RAG_LABEL, REPORT_SECTIONS, todayIso, type Rag, type ReportOptions } from "@/lib/report";
 import { cn } from "@/lib/utils";
+import { loadReportOptions, saveReportOptions, useReportExtras } from "./report-data";
 import { exportPdf, exportPptx, reportFileName } from "./report-export";
 import { SlideView } from "./slide-view";
 import { buildSlides, SLIDE_H, SLIDE_W } from "./slides";
-
-const storageKey = (id: string) => `dasoflow.report.v1.${id}`;
-
-function loadOptions(projectId: string): ReportOptions {
-  const def = defaultReportOptions(todayIso());
-  try {
-    const raw = localStorage.getItem(storageKey(projectId));
-    if (!raw) return def;
-    const saved = JSON.parse(raw) as Partial<ReportOptions>;
-    // La date n'est pas mémorisée : un rapport se fait toujours « à date ».
-    return { ...def, ...saved, date: def.date, sections: { ...def.sections, ...saved.sections }, rag: saved.rag ?? {}, comments: saved.comments ?? {} };
-  } catch {
-    return def;
-  }
-}
 
 function RagSelect({ value, auto, onChange }: { value: Rag | undefined; auto: Rag; onChange: (v: Rag | undefined) => void }) {
   const cur = value ?? auto;
@@ -54,8 +40,7 @@ export function ReportView() {
   const projectId = snap.project.id;
   const [opts, setOpts] = useState<ReportOptions>(() => defaultReportOptions(todayIso()));
   const [ready, setReady] = useState(false);
-  const [baseline, setBaseline] = useState<Map<string, string | null> | null>(null);
-  const [risks, setRisks] = useState<RiskInput[]>([]);
+  const { baseline, risks } = useReportExtras(projectId);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"pptx" | "pdf" | null>(null);
   const [width, setWidth] = useState(900);
@@ -63,31 +48,14 @@ export function ReportView() {
   const slideRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
-    setOpts(loadOptions(projectId));
+    setOpts(loadReportOptions(projectId));
     setReady(true);
   }, [projectId]);
   useEffect(() => {
     if (!ready) return;
-    try {
-      const { date: _d, ...rest } = opts;
-      localStorage.setItem(storageKey(projectId), JSON.stringify(rest));
-    } catch {
-      /* stockage indisponible : les réglages restent pour la session */
-    }
+    saveReportOptions(projectId, opts);
   }, [opts, ready, projectId]);
 
-  useEffect(() => {
-    fetch(`/api/projects/${projectId}/baselines?index=0`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { baselines: { index: number }[]; tasks: { taskId: string; finish: string | null }[] } | null) => {
-        if (d?.baselines.some((b) => b.index === 0)) setBaseline(new Map(d.tasks.map((t) => [t.taskId, t.finish])));
-      })
-      .catch(() => undefined);
-    fetch(`/api/projects/${projectId}/risks`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { risks: RiskInput[] } | null) => d && setRisks(d.risks))
-      .catch(() => undefined);
-  }, [projectId]);
 
   useEffect(() => {
     const el = previewRef.current;
@@ -152,8 +120,17 @@ export function ReportView() {
             <h2 className="font-semibold">Rapport de statut</h2>
             <span className="ml-auto text-[12px] text-muted tabular">{slides.length} slide{slides.length > 1 ? "s" : ""}</span>
           </div>
+          <a
+            className="btn-primary w-full justify-center"
+            href={`/present/${projectId}?date=${opts.date}`}
+            target="_blank"
+            rel="noopener"
+            title="Ouvre les slides dans un nouvel onglet : flèches pour naviguer, F pour le plein écran"
+          >
+            <ExternalLink className="size-3.5" /> Présenter (web)
+          </a>
           <div className="flex gap-2">
-            <button className="btn-primary flex-1 justify-center" onClick={doPptx} disabled={!!busy || !slides.length}>
+            <button className="btn-outline flex-1 justify-center" onClick={doPptx} disabled={!!busy || !slides.length}>
               {busy === "pptx" ? <Loader2 className="size-3.5 animate-spin" /> : <FileDown className="size-3.5" />} PowerPoint
             </button>
             <button className="btn-outline flex-1 justify-center" onClick={doPdf} disabled={!!busy || !slides.length}>

@@ -85,7 +85,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ 11 baselines immuables (0–10), affichage dans le Gantt et le tableau de bord
 - ✅ Tableau de bord projet (avancement réel vs attendu, retards, bloquées, jalons, chemin critique, travail, coûts, budget)
 - ✅ Portefeuille multiprojet (frise, avancement, budget)
-- ✅ Rapport de statut : slides au choix (synthèse, planning, un slide par WP, chemin critique, budget, bloquants, retards, risques, échéances), météo auto ou imposée, export PowerPoint modifiable et PDF
+- ✅ Rapport de statut : slides au choix (synthèse, planning, un slide par WP, chemin critique, budget, bloquants, retards, risques, échéances), météo auto ou imposée, présentation web dans un nouvel onglet (clavier, plein écran, vue d'ensemble), export PowerPoint modifiable et PDF
 - ✅ Registre des risques + matrice 5×5
 - ⬜ Colonnes d'écart baseline dans le Gantt, comparaison de deux baselines
 

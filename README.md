@@ -102,6 +102,7 @@ Onglet **Rapport** : génère en un clic les slides de statut du projet, avec ap
 - **Situation au** : date du rapport (retards et avancement attendu calculés à cette date) ; **horizon** des prochaines échéances : 7 à 60 jours.
 - **Météo** (vert / orange / rouge) calculée automatiquement pour le projet et chaque lot (tâches critiques en retard, glissement vs baseline 0, avancement sous l'attendu, retards, blocages, dépassement du budget achats), avec ses raisons ; le chef de projet peut l'imposer.
 - **Points bloquants** : tâches au statut « Bloqué » ou dont le champ *Obstacles* est rempli.
+- **Présenter (web)** : ouvre les slides dans un nouvel onglet du navigateur, une slide à la fois, à la taille de la fenêtre. Flèches / Espace / clic pour naviguer, **F** plein écran, **G** vue d'ensemble, Début / Fin. Les données sont celles du projet en direct, et un commentaire modifié dans l'onglet Rapport apparaît aussitôt dans la présentation. Le lien (avec le numéro de slide) peut être partagé avec un collègue qui a accès au projet.
 - **Export PowerPoint** (formes, textes et tableaux natifs, entièrement modifiables) ou **PDF** (identique à l'aperçu). Les longs tableaux sont paginés automatiquement.
 - Réglages et commentaires mémorisés dans le navigateur, par projet.
 

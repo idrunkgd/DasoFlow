@@ -96,3 +96,32 @@ test("Rapport de statut : aperçu, sections, export PowerPoint et PDF", async ({
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
   if (SHOTS) await pdf.saveAs(`${SHOTS}/${pdf.suggestedFilename()}`);
 });
+
+test("Rapport : présentation web dans un nouvel onglet (clavier, vue d'ensemble, réglages en direct)", async ({ page }) => {
+  await login(page);
+  await openDemo(page, "report");
+  const [deck] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", { name: "Présenter (web)" }).click()]);
+  await deck.waitForLoadState();
+  await expect(deck).toHaveURL(/\/present\/[^/?]+\?date=\d{4}-\d{2}-\d{2}/);
+  await expect(deck.locator("[data-slide=title]")).toBeVisible();
+  const counter = deck.getByTestId("slide-counter");
+  await expect(counter).toHaveText(/^1 \/ \d+$/);
+  const total = Number((await counter.textContent())!.split("/")[1]);
+  await deck.keyboard.press("ArrowRight");
+  await expect(deck.locator("[data-slide=summary]")).toBeVisible();
+  await expect(deck).toHaveURL(/#2$/);
+  if (SHOTS) await deck.screenshot({ path: `${SHOTS}/present-summary.png` });
+  await deck.keyboard.press("End");
+  await expect(counter).toHaveText(`${total} / ${total}`);
+  // Vue d'ensemble puis retour sur une slide
+  await deck.keyboard.press("g");
+  await expect(deck.getByRole("list", { name: "Vue d'ensemble des slides" })).toBeVisible();
+  if (SHOTS) await deck.screenshot({ path: `${SHOTS}/present-overview.png` });
+  await deck.getByRole("listitem").nth(2).click();
+  await expect(counter).toHaveText(`3 / ${total}`);
+  // Un commentaire saisi dans l'onglet Rapport apparaît dans la présentation sans recharger
+  await deck.keyboard.press("Home");
+  await deck.keyboard.press("ArrowRight");
+  await page.getByPlaceholder("Faits marquants de la période…").fill("Commentaire en direct");
+  await expect(deck.locator("[data-slide=summary]").getByText("Commentaire en direct")).toBeVisible();
+});
