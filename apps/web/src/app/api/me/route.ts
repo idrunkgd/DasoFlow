@@ -35,3 +35,9 @@ export const PATCH = handle(async (req: Request) => {
   await db.insert(schema.activityLogs).values({ orgId: user.orgId, userId: user.id, entity: "user", entityId: user.id, action: "user.password", diff: {} });
   return NextResponse.json({ ok: true });
 });
+
+/** Compte connecté (identité minimale pour l'interface). */
+export const GET = handle(async () => {
+  const user = await requireUser();
+  return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+});

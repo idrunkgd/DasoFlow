@@ -71,6 +71,22 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
     void load(projectId);
   }, [projectId, load]);
 
+  // Lien direct vers une tâche (notifications, « Mes tâches ») : ?task=<id> ouvre sa fiche et la sélectionne.
+  const openTaskFromUrl = useProject((s) => s.openTask);
+  const selectFromUrl = useProject((s) => s.select);
+  useEffect(() => {
+    if (!snap || snap.project.id !== projectId) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("task");
+    if (!id) return;
+    if (snap.tasks.some((x) => x.id === id)) {
+      selectFromUrl([id], id);
+      openTaskFromUrl(id);
+    }
+    url.searchParams.delete("task");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [snap, projectId, openTaskFromUrl, selectFromUrl]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isTyping(e)) return;

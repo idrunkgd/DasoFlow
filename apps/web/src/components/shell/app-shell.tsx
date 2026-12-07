@@ -25,6 +25,7 @@ import { useUI } from "@/components/providers";
 import type { MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
+import { NotificationBell } from "./notification-bell";
 import { AccountDialog } from "./account-dialog";
 import { CommandPalette } from "./command-palette";
 
@@ -99,7 +100,17 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <Link href="/" aria-label="DasoFlow">
             <DasoFlowLogo collapsed={collapsed} />
           </Link>
+          {!collapsed && (
+            <span className="ml-auto">
+              <NotificationBell collapsed={false} />
+            </span>
+          )}
         </div>
+        {collapsed && (
+          <div className="flex justify-center pt-2">
+            <NotificationBell collapsed />
+          </div>
+        )}
         <div className="p-2">
           <button
             onClick={() => setPaletteOpen(true)}

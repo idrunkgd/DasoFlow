@@ -11,8 +11,9 @@ export default async function AdminPage() {
   if (user.role !== "ADMIN") redirect("/");
   const [users, clients, calendars, logs] = await Promise.all([
     db
-      .select({ id: schema.users.id, email: schema.users.email, name: schema.users.name, role: schema.users.role, active: schema.users.active, clientId: schema.users.clientId, lastLoginAt: schema.users.lastLoginAt })
+      .select({ id: schema.users.id, email: schema.users.email, name: schema.users.name, role: schema.users.role, active: schema.users.active, clientId: schema.users.clientId, lastLoginAt: schema.users.lastLoginAt, resourceId: schema.resources.id })
       .from(schema.users)
+      .leftJoin(schema.resources, eq(schema.resources.userId, schema.users.id))
       .where(eq(schema.users.orgId, user.orgId))
       .orderBy(asc(schema.users.name)),
     db.select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.orgId, user.orgId)),

@@ -15,6 +15,8 @@ import {
   successorText,
   TYPE_LABELS,
 } from "@/lib/client/fields";
+import { Checklist } from "./checklist";
+import { TaskComments } from "./task-comments";
 import { useProject } from "@/lib/client/store";
 import { levelName, type TaskDTO, type TaskFields } from "@/lib/model";
 import { cn, formatDays, formatHours, formatMoney, formatWall } from "@/lib/utils";
@@ -426,11 +428,15 @@ export function TaskPanel() {
           </Row>
         </section>
 
+        <Checklist taskId={t.id} />
+
         <section className="space-y-1.5">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Notes, risques et blocages</h3>
           <NotesArea value={t.notes} placeholder="Description, notes de suivi…" onCommit={(notes) => update({ notes })} />
           <NotesArea value={t.blockers} placeholder="Blocages, risques identifiés…" onCommit={(blockers) => update({ blockers })} />
         </section>
+
+        <TaskComments taskId={t.id} />
         </>
         )}
       </div>
@@ -683,10 +689,14 @@ function SimpleTaskBody({ task: t }: { task: TaskDTO }) {
         </section>
       )}
 
+      <Checklist taskId={t.id} />
+
       <section className="space-y-1.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Notes</h3>
         <NotesArea value={t.notes} placeholder="Description, remarques, points bloquants…" onCommit={(notes) => update({ notes })} />
       </section>
+
+      <TaskComments taskId={t.id} />
     </div>
   );
 }

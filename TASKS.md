@@ -90,6 +90,11 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ⬜ Colonnes d'écart baseline dans le Gantt, comparaison de deux baselines
 
 ## Phase 9 — Collaboration, permissions, historique 🟡
+- ✅ Commentaires par tâche avec @mentions, notifications (cloche, e-mail SMTP facultatif), notification d'affectation, liens directs vers une tâche
+- ✅ Checklist par tâche (cochable par les collaborateurs), compteur sur le Kanban
+- ✅ Statut et avancement synchronisés (client et serveur), annulation groupée
+- ✅ Ressource créée et liée à chaque nouveau compte
+- ✅ Sauvegardes quotidiennes intégrées (base + pièces jointes, rotation, téléchargement depuis l'administration)
 - ✅ 6 rôles, permissions par projet vérifiées côté serveur, isolation des clients externes
 - ✅ Journal d'audit (toutes les opérations), synchronisation entre utilisateurs, gestion des conflits
 - ✅ Documents / pièces jointes

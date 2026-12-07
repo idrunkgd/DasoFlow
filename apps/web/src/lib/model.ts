@@ -199,6 +199,15 @@ export interface PurchaseDTO {
 }
 export type PurchaseFields = Omit<PurchaseDTO, "id">;
 
+/** Élément de checklist d'une tâche (petites étapes non planifiées, ex. points de contrôle). */
+export interface ChecklistItemDTO {
+  id: string;
+  taskId: string;
+  text: string;
+  done: boolean;
+  order: number;
+}
+
 export interface ProjectSnapshot {
   project: ProjectDTO;
   tasks: TaskDTO[];
@@ -211,6 +220,7 @@ export interface ProjectSnapshot {
   taskLabels: { taskId: string; labelId: string }[];
   mindmap: MindMapDTO[];
   purchases: PurchaseDTO[];
+  checklist: ChecklistItemDTO[];
   members: MemberDTO[];
   /** Avertissements du moteur au niveau projet. */
   scheduleConflicts: { code: string; taskId: string; message: string }[];

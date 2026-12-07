@@ -45,11 +45,22 @@ docker compose up -d --build
 **Coolify** : créer une ressource « Docker Compose » pointant sur ce dépôt, ou une application « Dockerfile » + une base PostgreSQL gérée par Coolify (définir alors `DATABASE_URL`, `APP_URL`, `COOKIE_SECURE=true`, `SEED_ADMIN_PASSWORD` ; le Caddy du compose n'est pas nécessaire, Coolify gère le HTTPS).
 
 ### Sauvegarde / restauration
+
+**Automatique (intégrée à l'application)** : chaque jour vers 2 h (heure de Bruxelles), l'application sauvegarde la base (`pg_dump`, format custom) et les pièces jointes dans `/data/backups`, et garde les 14 dernières. **Administration → Sauvegardes** affiche l'état, permet de sauvegarder immédiatement et de télécharger les fichiers.
+
+- **Coolify** : ajoutez un *Persistent Storage* monté sur `/data/backups` (et `/data/uploads` pour les pièces jointes), sinon les sauvegardes disparaissent au redéploiement. Pour une copie hors du serveur, activez aussi les sauvegardes S3 de la base dans Coolify, ou téléchargez régulièrement la dernière sauvegarde.
+- Variables : `BACKUP_ENABLED` (true en production), `BACKUP_HOUR` (2), `BACKUP_KEEP` (14), `BACKUP_DIR` (`/data/backups`).
+- Restauration, depuis le terminal du conteneur de l'application (Coolify → Terminal) :
+  ```bash
+  pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" /data/backups/dasoflow-AAAAMMJJ-HHMMSS.dump
+  tar -xzf /data/backups/uploads-AAAAMMJJ-HHMMSS.tar.gz -C /data      # pièces jointes, si besoin
+  ```
+
+**Avec Docker Compose (hors Coolify)** : les scripts restent disponibles.
 ```bash
 ./scripts/backup.sh                       # dump PostgreSQL + pièces jointes dans ./backups (rotation 30 j)
 ./scripts/restore.sh backups/dasoflow-AAAAMMJJ-HHMMSS.dump [backups/uploads-….tar.gz]
 ```
-Planification conseillée : `15 2 * * * cd /opt/dasoflow && ./scripts/backup.sh >> backups/backup.log 2>&1`
 
 ## Tests
 
@@ -95,6 +106,15 @@ Le **Kanban** affiche par défaut les **tâches et sous-tâches** (à partir du 
 - **Mind Map** : sélectionnez une tâche puis **Alt+A** (**⌥A** sur Mac) ou le bouton **Achat**. L'achat devient un nœud sous la tâche (son « N+1 ») et sa fiche s'ouvre : libellé, montant HT, date de dépense, fournisseur, référence, statut (Prévu, Commandé, Reçu, Facturé). **Entrée** passe au champ suivant ; sur un nœud achat, **Entrée** crée l'achat suivant sous la même tâche. Glisser un achat sur une autre tâche change son rattachement. Le bouton **€** masque ou affiche les achats ; en mode projet, chaque branche affiche son total.
 - **Onglet Achats** : budget achats du projet (modifiable par le chef de projet ou un administrateur), total, engagé, reste disponible ou dépassement, cumul dans le temps par rapport au budget, dépenses par mois, tableau complet éditable (tri, filtres par lot et statut), répartition par lot, export **Excel** (avec formules et synthèse) et **CSV**.
 - Les achats n'influencent pas le planning. Supprimer une tâche supprime ses achats (Ctrl+Z les restaure).
+
+## Collaboration : commentaires, mentions, notifications
+
+- **Commentaires** dans la fiche de chaque tâche. Tapez **@** pour mentionner un collègue (suggestions au clavier, Entrée pour choisir), **Ctrl+Entrée** pour envoyer. Chacun peut modifier ou supprimer ses messages (un administrateur peut supprimer tout message). Le nombre de commentaires s'affiche sur les cartes du Kanban.
+- **Notifications** (cloche en haut de la navigation) : quand on vous mentionne, quand quelqu'un commente une tâche qui vous est affectée ou dont vous suivez le fil, et quand on vous affecte à une tâche. Un clic ouvre directement la tâche.
+- **E-mails** (facultatif) : renseignez `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (ex. `DasoFlow <noreply@dasolabs.be>`) et `APP_URL`. Chacun peut les désactiver depuis la cloche.
+- **Checklist** dans la fiche de tâche : petites étapes cochables (points de contrôle d'une FAT, actions), ajout ligne par ligne ou en collant une liste, double-clic pour modifier. L'avancement de la checklist (ex. 3/5) apparaît sur la carte Kanban. Les collaborateurs peuvent cocher.
+- **Statut et avancement liés** : 100 % fait passer la tâche « Terminée » ; repasser sous 100 % la remet « En cours » (« À faire » à 0 %) ; une tâche « À faire » qui avance passe « En cours ». Inversement, « Terminée » met l'avancement à 100 %. Ctrl+Z annule les deux ensemble.
+- **Comptes et ressources** : créer un compte crée sa ressource (même nom), pour l'affecter aux tâches et alimenter « Mes tâches ». Une ressource existante du même nom est liée plutôt que dupliquée. Pour les comptes plus anciens, bouton **Créer** dans la colonne Ressource de l'administration.
 
 ## Rapport de statut (slides)
 

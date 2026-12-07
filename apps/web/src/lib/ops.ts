@@ -7,6 +7,7 @@ import {
   DEFAULT_TASK_FIELDS,
   EMPTY_COMPUTED,
   type AssignmentDTO,
+  type ChecklistItemDTO,
   type DependencyDTO,
   type MindMapDTO,
   type PurchaseDTO,
@@ -22,7 +23,10 @@ export type Op =
   | { op: "task.update"; id: string; patch: Partial<TaskFields> }
   | { op: "task.move"; id: string; parentId: string | null; order: number }
   | { op: "task.delete"; id: string }
-  | { op: "task.restore"; tasks: TaskDTO[]; dependencies: DependencyDTO[]; assignments: AssignmentDTO[]; mindmap: MindMapDTO[]; purchases?: PurchaseDTO[] }
+  | { op: "task.restore"; tasks: TaskDTO[]; dependencies: DependencyDTO[]; assignments: AssignmentDTO[]; mindmap: MindMapDTO[]; purchases?: PurchaseDTO[]; checklist?: ChecklistItemDTO[] }
+  | { op: "check.create"; item: { id: string; taskId: string; text: string; done?: boolean; order?: number } }
+  | { op: "check.update"; id: string; patch: Partial<Pick<ChecklistItemDTO, "text" | "done" | "order">> }
+  | { op: "check.delete"; id: string }
   | { op: "purchase.create"; purchase: Pick<PurchaseDTO, "id"> & Partial<PurchaseFields> }
   | { op: "purchase.update"; id: string; patch: Partial<PurchaseFields> }
   | { op: "purchase.delete"; id: string }
@@ -193,6 +197,7 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
       snap.mindmap = snap.mindmap.filter((m) => !gone.has(m.taskId));
       snap.taskLabels = snap.taskLabels.filter((l) => !gone.has(l.taskId));
       snap.purchases = snap.purchases.filter((p) => !p.taskId || !gone.has(p.taskId));
+      snap.checklist = snap.checklist.filter((c) => !gone.has(c.taskId));
       return;
     }
     case "task.restore": {
@@ -206,6 +211,33 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
       for (const a of op.assignments) if (ids.has(a.taskId)) snap.assignments.push({ ...a });
       for (const m of op.mindmap) if (ids.has(m.taskId)) snap.mindmap.push({ ...m });
       for (const p of op.purchases ?? []) if ((!p.taskId || ids.has(p.taskId)) && !snap.purchases.some((x) => x.id === p.id)) snap.purchases.push({ ...p });
+      for (const c of op.checklist ?? []) if (ids.has(c.taskId) && !snap.checklist.some((x) => x.id === c.id)) snap.checklist.push({ ...c });
+      return;
+    }
+    case "check.create": {
+      const { id, taskId } = op.item;
+      if (snap.checklist.some((c) => c.id === id)) throw new OpError("Identifiant d'élément déjà utilisé");
+      find(taskId);
+      const text = String(op.item.text ?? "").trim().slice(0, 500);
+      if (!text) throw new OpError("Le texte de l'élément est obligatoire");
+      const order = Number.isFinite(op.item.order) ? op.item.order! : Math.max(0, ...snap.checklist.filter((c) => c.taskId === taskId).map((c) => c.order + 1));
+      snap.checklist.push({ id, taskId, text, done: !!op.item.done, order });
+      return;
+    }
+    case "check.update": {
+      const c = snap.checklist.find((x) => x.id === op.id);
+      if (!c) throw new OpError("Élément de checklist introuvable", "NOT_FOUND");
+      if (op.patch.text !== undefined) {
+        const text = String(op.patch.text).trim().slice(0, 500);
+        if (!text) throw new OpError("Le texte de l'élément est obligatoire");
+        c.text = text;
+      }
+      if (op.patch.done !== undefined) c.done = !!op.patch.done;
+      if (op.patch.order !== undefined && Number.isFinite(op.patch.order)) c.order = op.patch.order;
+      return;
+    }
+    case "check.delete": {
+      snap.checklist = snap.checklist.filter((c) => c.id !== op.id);
       return;
     }
     case "purchase.create": {
@@ -323,6 +355,7 @@ export function cloneSnapshot(s: ProjectSnapshot): ProjectSnapshot {
     mindmap: s.mindmap.map((m) => ({ ...m })),
     taskLabels: s.taskLabels.map((l) => ({ ...l })),
     purchases: (s.purchases ?? []).map((p) => ({ ...p })),
+    checklist: (s.checklist ?? []).map((c) => ({ ...c })),
   };
 }
 
@@ -376,6 +409,7 @@ export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
           assignments: cur.assignments.filter((a) => gone.has(a.taskId)),
           mindmap: cur.mindmap.filter((m) => gone.has(m.taskId)),
           purchases: cur.purchases.filter((p) => p.taskId !== null && gone.has(p.taskId)),
+          checklist: (cur.checklist ?? []).filter((c) => gone.has(c.taskId)),
         });
         break;
       }
@@ -412,6 +446,23 @@ export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
         const patch: Partial<Omit<MindMapDTO, "taskId">> = {};
         for (const k of Object.keys(op.patch) as (keyof Omit<MindMapDTO, "taskId">)[]) (patch as Record<string, unknown>)[k] = m[k];
         inv.unshift({ op: "mindmap.update", taskId: op.taskId, patch });
+        break;
+      }
+      case "check.create":
+        inv.unshift({ op: "check.delete", id: op.item.id });
+        break;
+      case "check.update": {
+        const c = (cur.checklist ?? []).find((x) => x.id === op.id);
+        if (c) {
+          const patch: Partial<Pick<ChecklistItemDTO, "text" | "done" | "order">> = {};
+          for (const k of Object.keys(op.patch) as ("text" | "done" | "order")[]) (patch as Record<string, unknown>)[k] = c[k];
+          inv.unshift({ op: "check.update", id: op.id, patch });
+        }
+        break;
+      }
+      case "check.delete": {
+        const c = (cur.checklist ?? []).find((x) => x.id === op.id);
+        if (c) inv.unshift({ op: "check.create", item: { ...c } });
         break;
       }
       case "purchase.create":

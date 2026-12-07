@@ -6,7 +6,7 @@ test-results/
 playwright-report/
 apps/web/e2e/screens/
 apps/web/data/
-backups/
+/backups/
 .env
 .env.*
 !.env.example

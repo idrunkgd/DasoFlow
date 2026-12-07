@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ChevronRight, Diamond, Filter, Layers } from "lucide-react";
+import { AlertTriangle, ChevronRight, Diamond, Filter, Layers, ListChecks, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import { isLate } from "@/lib/client/fields";
@@ -70,6 +70,27 @@ export function Kanban() {
 
   const maxLevel = useMemo(() => Math.max(1, ...snap.tasks.map((t) => t.outlineLevel)), [snap.tasks]);
   const byId = useMemo(() => new Map(snap.tasks.map((t) => [t.id, t])), [snap.tasks]);
+  /** Nombre de commentaires par tâche (rafraîchi à l'ouverture et toutes les minutes). */
+  const [commentCount, setCommentCount] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const load = () =>
+      fetch(`/api/projects/${snap.project.id}/comments?counts=1`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { counts: Record<string, number> } | null) => d && setCommentCount(d.counts))
+        .catch(() => undefined);
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, [snap.project.id]);
+  /** Checklist par tâche : [cochés, total]. */
+  const checkCount = useMemo(() => {
+    const m = new Map<string, [number, number]>();
+    for (const c of snap.checklist) {
+      const v = m.get(c.taskId) ?? [0, 0];
+      m.set(c.taskId, [v[0] + (c.done ? 1 : 0), v[1] + 1]);
+    }
+    return m;
+  }, [snap.checklist]);
   /** Fil d'Ariane des niveaux supérieurs (ex. « WP2 › Livrable 2.1 »). */
   const pathOf = (t: TaskDTO) => {
     const names: string[] = [];
@@ -145,10 +166,8 @@ export function Kanban() {
     if (!t) return;
     if (groupBy === "status") {
       if ((t.statusId ?? "") === colKey || !canTrack) return;
-      const st = snap.statuses.find((s) => s.id === colKey);
-      // Le statut ne modifie jamais les dates. « Terminée » complète l'avancement, rien d'autre.
+      // Le statut ne modifie jamais les dates ; l'avancement suit (voir lib/status-sync).
       const patch: Partial<TaskDTO> = { statusId: colKey || null };
-      if (st?.category === "DONE" && !t.isSummary) patch.percentComplete = 100;
       dispatch([{ op: "task.update", id: t.id, patch }], { label: "Changer le statut" });
     } else if (groupBy === "priority" && canPlan) {
       const value = colKey === "high" ? 800 : colKey === "normal" ? 500 : 200;
@@ -300,6 +319,16 @@ export function Kanban() {
                           {formatWall(t.finish, false, locale)}
                         </span>
                         <span className="tabular">· {Math.round(t.isSummary ? t.rolledPercent : t.percentComplete)} %</span>
+                        {commentCount[t.id] ? (
+                          <span className="tabular inline-flex items-center gap-0.5" title="Commentaires">
+                            · <MessageSquare className="size-3" /> {commentCount[t.id]}
+                          </span>
+                        ) : null}
+                        {checkCount.get(t.id) && (
+                          <span className={cn("tabular inline-flex items-center gap-0.5", checkCount.get(t.id)![0] === checkCount.get(t.id)![1] && "text-success")} title="Checklist">
+                            · <ListChecks className="size-3" /> {checkCount.get(t.id)![0]}/{checkCount.get(t.id)![1]}
+                          </span>
+                        )}
                         <span className="ml-auto flex -space-x-1">
                           {who.slice(0, 3).map((r) => (
                             <span key={r.id} title={r.name} className="size-5 rounded-full grid place-items-center text-[8.5px] font-semibold text-white ring-2 ring-[var(--surface)]" style={{ background: r.color }}>

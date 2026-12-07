@@ -21,14 +21,14 @@ RUN pnpm --filter @dasoflow/engine test \
 FROM node:22-alpine AS runner
 RUN apk add --no-cache postgresql-client tini && addgroup -S dasoflow && adduser -S dasoflow -G dasoflow
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 UPLOAD_DIR=/data/uploads
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 UPLOAD_DIR=/data/uploads BACKUP_DIR=/data/backups
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/public ./apps/web/public
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/dist ./apps/web/dist
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/drizzle ./apps/web/drizzle
 COPY --chown=dasoflow:dasoflow docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && mkdir -p /data/uploads && chown -R dasoflow:dasoflow /data
+RUN chmod +x /entrypoint.sh && mkdir -p /data/uploads /data/backups && chown -R dasoflow:dasoflow /data
 USER dasoflow
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1

@@ -17,7 +17,7 @@ export type Capability = "read" | "track" | "plan" | "manage";
  *
  * Matrice des rôles (vérifiée côté serveur pour chaque requête) :
  *  - read   : consulter le projet                         → tous les membres
- *  - track  : suivi opérationnel (statut, avancement, réel, commentaires) → collaborateur et +
+ *  - track  : suivi opérationnel (statut, avancement, réel, checklist, commentaires) → collaborateur et +
  *  - plan   : structure, planning, dépendances, affectations → Team Leader, PM, Admin
  *  - manage : paramètres, membres, baselines, archivage      → PM, Admin
  */
@@ -76,6 +76,8 @@ export function authorizeOps(access: ProjectAccess, ops: Op[]) {
   for (const op of ops) {
     if (op.op === "task.update" && Object.keys(op.patch).every((k) => (COLLABORATOR_FIELDS as string[]).includes(k))) continue;
     if (op.op === "mindmap.update" && Object.keys(op.patch).every((k) => k === "collapsed")) continue;
+    // Checklist : suivi opérationnel (cocher, ajouter les points de contrôle).
+    if (op.op === "check.create" || op.op === "check.update" || op.op === "check.delete") continue;
     throw new AuthError(403, "Votre rôle permet uniquement le suivi (statut, avancement, dates réelles)");
   }
 }

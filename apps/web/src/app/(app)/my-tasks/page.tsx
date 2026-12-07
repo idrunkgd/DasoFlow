@@ -32,7 +32,7 @@ export default async function MyTasksPage() {
                 <td className="px-3 h-9 border-b border-line/70 font-mono text-[11.5px]">{t.projectCode}</td>
                 <td className="px-3 border-b border-line/70 font-mono text-[11px] text-fg-2">{t.wbs}</td>
                 <td className="px-3 border-b border-line/70 font-medium">
-                  <Link href={`/projects/${t.projectId}/gantt`}>{t.name}</Link>
+                  <Link href={`/projects/${t.projectId}/gantt?task=${t.id}`}>{t.name}</Link>
                   {t.critical && <span className="chip bg-danger/10 text-danger ml-2">Critique</span>}
                 </td>
                 <td className="px-3 border-b border-line/70">

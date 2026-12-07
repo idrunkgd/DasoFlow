@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
 import { applyOps, invertOps, newId, OpError, subtree, type Op } from "@/lib/ops";
+import { syncStatusOps } from "@/lib/status-sync";
 import { recompute } from "@/lib/schedule";
 
 export type Capability = "read" | "track" | "plan" | "manage";
@@ -178,9 +179,10 @@ export const useProject = create<ProjectStore>((set, get) => {
 
     replaceSnapshot: (s) => set({ base: s, snap: rebuild(s, get().pending) }),
 
-    dispatch: (ops, opts = {}) => {
+    dispatch: (rawOps, opts = {}) => {
       const s = get();
-      if (!s.snap || ops.length === 0) return false;
+      if (!s.snap || rawOps.length === 0) return false;
+      const ops = syncStatusOps(s.snap, rawOps);
       if (!s.caps.includes("track")) {
         toast.error("Lecture seule");
         return false;

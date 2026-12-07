@@ -19,6 +19,6 @@ export function emptySnapshot(): ProjectSnapshot {
     ],
     calendars: [{ id: "cal", name: be.name, projectId: null, baseId: null, week: be.week as [number, number][][], minutesPerDay: 480, minutesPerWeek: 2400, daysPerMonth: 20, isDefault: true, exceptions: be.exceptions.map((e, i) => ({ id: `e${i}`, name: e.name ?? "", start: e.start, end: e.end, working: false, intervals: null })) }],
     statuses: [], labels: [], taskLabels: [], mindmap: [],
-    purchases: [], members: [], scheduleConflicts: [], projectFinish: null,
+    purchases: [], checklist: [], members: [], scheduleConflicts: [], projectFinish: null,
   });
 }

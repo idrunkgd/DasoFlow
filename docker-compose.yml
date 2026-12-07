@@ -35,8 +35,16 @@ services:
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@dasolabs.be}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Définir SEED_ADMIN_PASSWORD dans .env}
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-50}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
     volumes:
       - uploads:/data/uploads
+      - backups:/data/backups
     networks: [internal, web]
 
   caddy:
@@ -59,6 +67,7 @@ services:
 volumes:
   db_data:
   uploads:
+  backups:
   caddy_data:
   caddy_config:
 

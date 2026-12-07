@@ -1,8 +1,9 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
-import { DEFAULT_STRUCTURE, EMPTY_COMPUTED, type ProjectSnapshot, type ProjectStructure, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
+import { DEFAULT_STRUCTURE, EMPTY_COMPUTED, type ChecklistItemDTO, type ProjectSnapshot, type ProjectStructure, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
 import { applyOps, type Op } from "@/lib/ops";
+import { syncStatusOps } from "@/lib/status-sync";
 import { recompute } from "@/lib/schedule";
 
 /** "2026-03-02 08:00:00" → "2026-03-02T08:00" */
@@ -37,6 +38,12 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
   const statuses = await conn.select().from(schema.workflowStatuses).where(eq(schema.workflowStatuses.projectId, projectId)).orderBy(asc(schema.workflowStatuses.order));
   const mindmap = await conn.select().from(schema.mindmapNodes).where(eq(schema.mindmapNodes.projectId, projectId));
   const purchaseRows = await conn.select().from(schema.purchases).where(eq(schema.purchases.projectId, projectId)).orderBy(asc(schema.purchases.order), asc(schema.purchases.createdAt));
+  const checkRows = await conn
+    .select({ id: schema.checklistItems.id, taskId: schema.checklistItems.taskId, text: schema.checklistItems.text, done: schema.checklistItems.done, order: schema.checklistItems.order })
+    .from(schema.checklistItems)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.checklistItems.taskId))
+    .where(eq(schema.tasks.projectId, projectId))
+    .orderBy(asc(schema.checklistItems.order));
   const members = await conn
       .select({ userId: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.projectMembers.role })
       .from(schema.projectMembers)
@@ -144,6 +151,7 @@ export async function loadSnapshot(projectId: string, conn: DbLike = db): Promis
     taskLabels: taskLabels.map((l) => ({ taskId: l.taskId, labelId: l.labelId })),
     mindmap: mindmap.map((m) => ({ taskId: m.taskId, collapsed: m.collapsed, color: m.color, icon: m.icon })),
     purchases: purchaseRows.map(purchaseFromRow),
+    checklist: checkRows,
     members,
     scheduleConflicts: [],
     projectFinish: null,
@@ -314,6 +322,19 @@ export async function persistDiff(tx: Tx, before: ProjectSnapshot, after: Projec
       .onConflictDoUpdate({ target: schema.purchases.id, set: { ...set, updatedAt: new Date() } });
   }
 
+  // Checklists (les éléments des tâches supprimées partent en cascade)
+  const cKey = (c: ChecklistItemDTO) => `${c.taskId}|${c.text}|${c.done}|${c.order}`;
+  const bC = new Map((before.checklist ?? []).map((c) => [c.id, cKey(c)]));
+  const aCids = new Set((after.checklist ?? []).map((c) => c.id));
+  const goneC = (before.checklist ?? []).filter((c) => !aCids.has(c.id) && afterIds.has(c.taskId)).map((c) => c.id);
+  if (goneC.length) await tx.delete(schema.checklistItems).where(inArray(schema.checklistItems.id, goneC));
+  for (const c of (after.checklist ?? []).filter((x) => bC.get(x.id) !== cKey(x))) {
+    await tx
+      .insert(schema.checklistItems)
+      .values({ id: c.id, taskId: c.taskId, text: c.text, done: c.done, order: c.order })
+      .onConflictDoUpdate({ target: schema.checklistItems.id, set: { text: c.text, done: c.done, order: c.order } });
+  }
+
   // Étiquettes
   const tlKey = (l: { taskId: string; labelId: string }) => `${l.taskId}|${l.labelId}`;
   const bL = new Set(before.taskLabels.map(tlKey));
@@ -341,7 +362,8 @@ export async function commitOps(args: { projectId: string; userId: string; orgId
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM projects WHERE id = ${args.projectId} FOR UPDATE`);
     const before = await loadSnapshot(args.projectId, tx);
-    const after = recompute(applyOps(before, args.ops));
+    // Mêmes compléments statut ↔ avancement que le client (idempotent si le client les a déjà ajoutés).
+    const after = recompute(applyOps(before, syncStatusOps(before, args.ops)));
     const version = before.project.version + 1;
     after.project.version = version;
     const stats = await persistDiff(tx, before, after);

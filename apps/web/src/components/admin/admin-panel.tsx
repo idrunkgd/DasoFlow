@@ -1,9 +1,9 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { CalendarDays, Eye, EyeOff, History, KeyRound, Pencil, Plus, RefreshCw, Trash2, UserPlus, Users, X } from "lucide-react";
+import { CalendarDays, DatabaseBackup, Download, Eye, Loader2, EyeOff, History, KeyRound, Pencil, Plus, RefreshCw, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,7 @@ interface U {
   active: boolean;
   clientId: string | null;
   lastLoginAt: string | null;
+  resourceId: string | null;
 }
 interface Cal {
   id: string;
@@ -55,7 +56,7 @@ async function call(url: string, method: string, body: unknown) {
 
 export function AdminPanel({ me, users, clients, calendars, logs }: { me: string; users: U[]; clients: { id: string; name: string }[]; calendars: Cal[]; logs: { id: string; action: string; entity: string; createdAt: string; userName: string | null; projectCode: string | null }[] }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"users" | "calendars" | "audit">("users");
+  const [tab, setTab] = useState<"users" | "calendars" | "backups" | "audit">("users");
   const { expert } = useUI();
   const [nu, setNu] = useState(EMPTY);
   const [editing, setEditing] = useState<U | null>(null);
@@ -83,6 +84,7 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
           [
             ["users", "Comptes", Users],
             ["calendars", "Calendriers", CalendarDays],
+            ["backups", "Sauvegardes", DatabaseBackup],
             ["audit", "Journal d'audit", History],
           ] as const
         ).map(([k, l, I]) => (
@@ -103,7 +105,7 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (await call("/api/admin/users", "POST", { ...nu, clientId: nu.clientId || null })) {
-                    toast.success(`Compte créé pour ${nu.name}. Communiquez-lui son e-mail et son mot de passe initial.`);
+                    toast.success(`Compte créé pour ${nu.name}, avec sa ressource pour l'affecter aux tâches. Communiquez-lui son e-mail et son mot de passe initial.`);
                     setNu(EMPTY);
                     router.refresh();
                   }
@@ -149,7 +151,7 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
             <table className="w-full panel text-[12.5px] border-separate border-spacing-0 overflow-hidden">
               <thead>
                 <tr className="text-left text-[11px] text-muted">
-                  {["Nom", "E-mail", "Groupe", "Dernière connexion", "Actif", ""].map((h, i) => (
+                  {["Nom", "E-mail", "Groupe", "Ressource", "Dernière connexion", "Actif", ""].map((h, i) => (
                     <th key={i} className="font-semibold px-3 h-8 border-b border-line">
                       {h}
                     </th>
@@ -177,6 +179,29 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
                         onChange={async (role) => (await call("/api/admin/users", "PATCH", { id: u.id, role })) && router.refresh()}
                       />
                     </td>
+                    <td className="px-3 border-b border-line/70">
+                      {u.resourceId ? (
+                        <span className="text-success text-[12px]" title="Peut être affecté aux tâches ; les retrouve dans « Mes tâches »">
+                          Liée
+                        </span>
+                      ) : u.role === "EXTERNAL" ? (
+                        <span className="text-muted">—</span>
+                      ) : (
+                        <button
+                          className="btn-ghost h-6 text-[12px]"
+                          title="Créer la ressource de ce compte (ou lier une ressource existante du même nom)"
+                          onClick={async () => {
+                            const r = await fetch("/api/admin/users", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: u.id, ensureResource: true }) });
+                            if (!r.ok) return toast.error("Création impossible");
+                            const d = (await r.json()) as { resource: { action: string } };
+                            toast.success(d.resource.action === "linked" ? `Ressource existante « ${u.name} » liée au compte` : `Ressource créée pour ${u.name}`);
+                            router.refresh();
+                          }}
+                        >
+                          <Plus className="size-3.5" /> Créer
+                        </button>
+                      )}
+                    </td>
                     <td className="px-3 border-b border-line/70 text-fg-2 tabular">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString("fr-BE") : "jamais"}</td>
                     <td className="px-3 border-b border-line/70">
                       <input type="checkbox" aria-label={`Compte actif : ${u.name}`} checked={u.active} disabled={u.id === me} onChange={async (e) => (await call("/api/admin/users", "PATCH", { id: u.id, active: e.target.checked })) && router.refresh()} />
@@ -192,6 +217,8 @@ export function AdminPanel({ me, users, clients, calendars, logs }: { me: string
             </table>
           </div>
         )}
+
+        {tab === "backups" && <BackupsTab />}
 
         {tab === "calendars" && (
           <div className="grid grid-cols-[260px_1fr] gap-4 max-w-[1100px]">
@@ -407,5 +434,107 @@ function EditUserDialog({ user, isMe, onClose, onSaved }: { user: U; isMe: boole
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+interface BackupInfo {
+  enabled: boolean;
+  dir: string;
+  status: { lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; lastTrigger: string | null };
+  files: { name: string; kind: "database" | "uploads"; size: number; createdAt: string }[];
+}
+const fmtSize = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(n / 1024))} Ko`);
+const fmtWhen = (iso: string) => new Date(iso).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" });
+
+/** Sauvegardes automatiques : état, sauvegarde immédiate, téléchargement, procédure de restauration. */
+function BackupsTab() {
+  const [info, setInfo] = useState<BackupInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const r = await fetch("/api/admin/backups");
+    if (r.ok) setInfo((await r.json()) as BackupInfo);
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const runNow = async () => {
+    setBusy(true);
+    const r = await fetch("/api/admin/backups", { method: "POST" });
+    setBusy(false);
+    if (!r.ok) toast.error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Échec de la sauvegarde");
+    else toast.success("Sauvegarde effectuée");
+    void load();
+  };
+
+  if (!info) return <p className="text-muted">Chargement…</p>;
+  const last = info.files.find((f) => f.kind === "database");
+  const ageH = last ? (Date.now() - Date.parse(last.createdAt)) / 3600_000 : null;
+  const tone = info.status.lastOk === false ? "danger" : ageH === null || ageH > 36 ? "warning" : "success";
+
+  return (
+    <div className="space-y-4 max-w-[1100px]">
+      <section className="panel p-3 flex items-start gap-4">
+        <div className="flex-1 space-y-1">
+          <h2 className="font-semibold flex items-center gap-2">
+            <DatabaseBackup className="size-4" /> Sauvegardes automatiques
+          </h2>
+          <p className={cn("text-[13px]", tone === "danger" && "text-danger", tone === "warning" && "text-warning", tone === "success" && "text-success")}>
+            {info.status.lastOk === false
+              ? `Dernière tentative en échec (${info.status.lastRunAt ? fmtWhen(info.status.lastRunAt) : "?"}) : ${info.status.lastError}`
+              : last
+                ? `Dernière sauvegarde : ${fmtWhen(last.createdAt)}${ageH !== null && ageH > 36 ? " — plus de 36 h, vérifiez le serveur" : ""}`
+                : "Aucune sauvegarde pour l'instant."}
+          </p>
+          <p className="text-[12px] text-muted leading-snug">
+            {info.enabled ? "Activées : une sauvegarde par jour vers 2 h (Bruxelles), les 14 dernières sont conservées." : "Désactivées (BACKUP_ENABLED=false) : seules les sauvegardes manuelles sont faites."} Dossier sur le serveur :{" "}
+            <code className="font-mono">{info.dir}</code>
+          </p>
+        </div>
+        <button className="btn-primary" onClick={() => void runNow()} disabled={busy}>
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <DatabaseBackup className="size-3.5" />} Sauvegarder maintenant
+        </button>
+      </section>
+
+      <table className="w-full panel text-[12.5px] border-separate border-spacing-0 overflow-hidden">
+        <thead>
+          <tr className="text-left text-[11px] text-muted">
+            {["Date", "Contenu", "Taille", ""].map((h, i) => (
+              <th key={i} className="font-semibold px-3 h-8 border-b border-line">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {info.files.map((f) => (
+            <tr key={f.name}>
+              <td className="px-3 h-9 border-b border-line/70 tabular">{fmtWhen(f.createdAt)}</td>
+              <td className="px-3 border-b border-line/70">{f.kind === "database" ? "Base de données" : "Pièces jointes"}</td>
+              <td className="px-3 border-b border-line/70 tabular text-fg-2">{fmtSize(f.size)}</td>
+              <td className="px-3 border-b border-line/70 text-right">
+                <a className="btn-ghost h-6" href={`/api/admin/backups?file=${encodeURIComponent(f.name)}`} download>
+                  <Download className="size-3.5" /> Télécharger
+                </a>
+              </td>
+            </tr>
+          ))}
+          {!info.files.length && (
+            <tr>
+              <td colSpan={4} className="px-3 h-10 text-muted">
+                Aucun fichier.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <section className="panel p-3 text-[12.5px] space-y-1.5 leading-snug">
+        <h3 className="font-semibold">Bonnes pratiques</h3>
+        <p>Les sauvegardes sont sur le même serveur que l&apos;application : téléchargez régulièrement la dernière, ou activez en plus les sauvegardes S3 de la base dans Coolify, pour en garder une copie ailleurs.</p>
+        <p>
+          Restauration (sur le serveur, depuis le conteneur de l&apos;application) :{" "}
+          <code className="font-mono">pg_restore --clean --if-exists --no-owner -d &quot;$DATABASE_URL&quot; /data/backups/dasoflow-AAAAMMJJ-HHMMSS.dump</code>
+        </p>
+      </section>
+    </div>
   );
 }
