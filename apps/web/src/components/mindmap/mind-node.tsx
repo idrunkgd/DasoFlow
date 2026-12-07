@@ -57,17 +57,17 @@ export interface MindNodeData {
  * (uniquement s'il est réellement coupé). La bulle est rendue au-dessus de toute la page,
  * à taille lisible quel que soit le zoom du Mind Map.
  */
-function TruncLabel({ text, placeholder, className, hidden, extra }: { text: string; placeholder: string; className: string; hidden?: boolean; extra?: string }) {
+function TruncLabel({ text, placeholder, className, hidden, extra, wrap }: { text: string; placeholder: string; className: string; hidden?: boolean; extra?: string; wrap?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   return (
     <>
       <span
         ref={ref}
-        className={cn(className, "truncate", !text && "text-muted italic", hidden && "invisible")}
+        className={cn(className, wrap ? "whitespace-normal [overflow-wrap:anywhere] leading-[18px]" : "truncate", !text && "text-muted italic", hidden && "invisible")}
         onMouseEnter={() => {
           const el = ref.current;
-          if (!el || !text || el.scrollWidth <= el.clientWidth + 1) return;
+          if (!el || !text || wrap || el.scrollWidth <= el.clientWidth + 1) return;
           const box = (el.closest("[data-node-id]") ?? el).getBoundingClientRect();
           setPos({ left: Math.min(box.left, window.innerWidth - 400), top: box.bottom + 6 > window.innerHeight - 60 ? box.top - 6 : box.bottom + 6 });
         }}
@@ -112,7 +112,7 @@ function PurchaseNode({ id, d }: { id: string; d: MindNodeData }) {
         <span className="grid place-items-center size-[18px] rounded-full shrink-0 text-white" style={{ background: p.status.color }} title={p.status.label}>
           <ShoppingCart className="size-[11px]" />
         </span>
-        <TruncLabel text={d.label} placeholder="Nouvel achat" className="text-[12.5px] font-medium max-w-[200px]" hidden={d.editing} extra={[p.amount, p.supplier].filter(Boolean).join(" · ")} />
+        <TruncLabel text={d.label} placeholder="Nouvel achat" className="text-[12.5px] font-medium max-w-[200px]" hidden={d.editing} wrap />
         <span className="text-[12.5px] font-semibold tabular whitespace-nowrap">{p.amount}</span>
       </div>
       {d.details && (
@@ -149,10 +149,10 @@ function MindNodeImpl({ id, data }: NodeProps) {
       data-node-id={id}
     >
       <Handle type="target" position={tgt} className={hidden} />
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-start gap-1.5 min-w-0 [&>svg]:mt-[3px] [&>span.shrink-0]:mt-[1px]">
         {d.isMilestone && <Diamond className="size-3 shrink-0" style={{ color: d.color }} fill="currentColor" />}
         {Icon && <Icon className="size-3.5 shrink-0" style={{ color: d.isRoot ? undefined : d.color }} />}
-<TruncLabel text={d.label} placeholder="Sans nom" className={cn("font-medium max-w-[260px]", d.isRoot ? "text-[14px]" : "text-[13px]")} hidden={d.editing} />
+        <TruncLabel text={d.label} placeholder="Sans nom" className={cn("font-medium", d.isRoot ? "text-[14px]" : "text-[13px] max-w-[260px]")} hidden={d.editing} wrap={!d.isRoot} />
         {d.critical && d.details && !d.isRoot && <span className="size-1.5 rounded-full bg-[var(--bar-critical)] shrink-0" title="Critique" />}
         {d.late && !d.isRoot && <AlertTriangle className="size-3 text-warning shrink-0" aria-label="En retard" />}
         {d.purchasesTotal && (

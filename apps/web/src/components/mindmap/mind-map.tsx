@@ -44,7 +44,7 @@ import { formatMoney, purchaseTotalsByTask, summarizePurchases } from "@/lib/pur
 import { importToOps, parseOutlineText } from "@/lib/interop";
 import { subtree } from "@/lib/ops";
 import { cn, formatDays, formatWall } from "@/lib/utils";
-import { computeLayout, measureText, type MindLayout } from "./layout";
+import { computeLayout, LABEL_LINE_H, LABEL_MAX_W, measureText, wrapLines, type MindLayout } from "./layout";
 import { ICONS, MindNode, type IconKey, type MindNodeData } from "./mind-node";
 
 const ROOT = "__root";
@@ -178,9 +178,11 @@ function MindMapInner() {
   const sizeOf = useCallback(
     (v: Visible) => {
       if (v.purchase) {
-        const w = Math.min(200, measureText(v.purchase.name || "Nouvel achat", "500 12.5px 'DM Sans Variable', sans-serif")) + measureText(formatMoney(v.purchase.amount, currency), "600 12.5px 'DM Sans Variable', sans-serif") + 50;
+        const wl = wrapLines(v.purchase.name || "Nouvel achat", 200, "500 12.5px 'DM Sans Variable', sans-serif");
+        const w = wl.width + measureText(formatMoney(v.purchase.amount, currency), "600 12.5px 'DM Sans Variable', sans-serif") + 50;
+        const extra = (wl.lines - 1) * LABEL_LINE_H;
         const sub = [v.purchase.date ?? "", v.purchase.supplier, v.purchase.reference, "Commandé"].join(" · ");
-        return details ? { width: Math.max(w, measureText(sub, "400 10.5px 'DM Sans Variable', sans-serif") + 40), height: 46 } : { width: w, height: 31 };
+        return details ? { width: Math.max(w, measureText(sub, "400 10.5px 'DM Sans Variable', sans-serif") + 40), height: 46 + extra } : { width: w, height: 31 + extra };
       }
       const chip = details && purchaseTotals.get(v.task?.id ?? "") ? measureText(formatMoney(purchaseTotals.get(v.task!.id)!, currency, { compact: true })) + 30 : 0;
       if (!v.task) {
@@ -189,9 +191,13 @@ function MindMapInner() {
       }
       const icon = mm.get(v.id)?.icon ? 18 : 0;
       const ms = v.task.isMilestone ? 16 : 0;
-      const base = Math.min(286, measureText(v.task.name || "Sans nom") + 26 + icon + ms + (v.task.critical ? 8 : 0)) + chip;
+      // Libellé complet : retour à la ligne au-delà de LABEL_MAX_W, la hauteur du nœud suit le nombre de lignes.
+      const wl = wrapLines(v.task.name || "Sans nom", LABEL_MAX_W);
+      const late = isLate(v.task) ? 18 : 0;
+      const base = wl.width + 26 + icon + ms + (v.task.critical && details ? 8 : 0) + late + chip;
       const labels = snap.taskLabels.some((l) => l.taskId === v.id) ? 8 : 0;
-      return details ? { width: Math.max(base, 190 + measureText(levelName(snap.project.structure, v.task.outlineLevel), "500 10.5px 'DM Sans Variable', sans-serif") + 6), height: 50 + labels } : { width: Math.max(base, 70), height: 31 + labels };
+      const extra = (wl.lines - 1) * LABEL_LINE_H;
+      return details ? { width: Math.max(base, 190 + measureText(levelName(snap.project.structure, v.task.outlineLevel), "500 10.5px 'DM Sans Variable', sans-serif") + 6), height: 50 + labels + extra } : { width: Math.max(base, 70), height: 31 + labels + extra };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [details, mm, snap.project.name, snap.taskLabels, purchaseTotals, currency, snap.purchases, snap.project.structure],

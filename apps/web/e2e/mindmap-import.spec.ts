@@ -151,7 +151,7 @@ test("Mind Map : après un collage, un clic désélectionne ; la sélection au r
   await expect(selected).toHaveCount(0);
 });
 
-test("Mind Map : le nom complet d'un nœud tronqué s'affiche au survol", async ({ page }) => {
+test("Mind Map : un nom long est affiché en entier (retour à la ligne), sans bulle", async ({ page }) => {
   await login(page, { expert: false });
   const id = await createProject(page, `LNG-${Date.now().toString(36).toUpperCase()}`);
   const long = "Rédaction du dossier d'analyse fonctionnelle détaillée de la cellule robotisée avec le client";
@@ -160,19 +160,16 @@ test("Mind Map : le nom complet d'un nœud tronqué s'affiche au survol", async 
     headers: { Origin: new URL(page.url()).origin },
   });
   await page.goto(`/projects/${id}/mindmap`);
-  const n = page.locator("[data-node-id]").filter({ hasText: "Rédaction du dossier" });
-  await n.locator("span.truncate").hover();
-  await expect(page.getByRole("tooltip")).toHaveText(long);
-  await page.screenshot({ path: "e2e/screens/mindmap-hover-label.png" });
-  // Dézoomé : la bulle reste à taille lisible
-  await page.mouse.move(5, 5);
-  for (let i = 0; i < 4; i++) await page.getByTitle("Zoom arrière").click();
-  await page.waitForTimeout(300);
-  await n.locator("span.truncate").hover();
-  await expect(page.getByRole("tooltip")).toHaveText(long);
-  expect(await page.getByRole("tooltip").evaluate((e) => getComputedStyle(e).fontSize)).toBe("12.5px");
-  await page.screenshot({ path: "e2e/screens/mindmap-hover-zoomed.png" });
-  // Pas de bulle pour un nom entièrement visible
-  await page.locator("[data-node-id]").filter({ hasText: /^Court/ }).locator("span.truncate").hover();
+  const label = page.locator("[data-node-id]").filter({ hasText: "Rédaction du dossier" }).getByText(long, { exact: true });
+  await expect(label).toBeVisible();
+  const m = await label.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, lines: Math.round(e.getBoundingClientRect().height / 18) }));
+  expect(m.sw).toBeLessThanOrEqual(m.cw + 1);
+  expect(m.lines).toBeGreaterThanOrEqual(2);
+  await label.hover();
   await expect(page.getByRole("tooltip")).toHaveCount(0);
+  // Les deux nœuds ne se chevauchent pas (la mise en page tient compte de la hauteur réelle)
+  const a = (await page.locator("[data-node-id]").filter({ hasText: "Rédaction du dossier" }).boundingBox())!;
+  const b = (await page.locator("[data-node-id]").filter({ hasText: /^Court/ }).boundingBox())!;
+  expect(a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+  await page.screenshot({ path: "e2e/screens/mindmap-long-label.png" });
 });

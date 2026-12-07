@@ -23,6 +23,44 @@ export function measureText(text: string, font = "500 13px 'DM Sans Variable', s
   return ctx.measureText(text).width;
 }
 
+/** Largeur maximale d'un libellé de nœud avant retour à la ligne (px). */
+export const LABEL_MAX_W = 260;
+/** Hauteur d'une ligne de libellé (px), identique au rendu du nœud. */
+export const LABEL_LINE_H = 18;
+
+/**
+ * Découpe un libellé en lignes de largeur ≤ maxWidth (mots entiers, mot trop long coupé),
+ * avec la même règle que le rendu CSS du nœud : on obtient ainsi la hauteur exacte avant la mise en page.
+ */
+export function wrapLines(text: string, maxWidth: number, font?: string): { lines: number; width: number } {
+  const words = (text || "").split(/\s+/).filter(Boolean);
+  if (!words.length) return { lines: 1, width: measureText(text || "", font) };
+  const space = measureText(" ", font);
+  let lines = 1;
+  let cur = 0;
+  let widest = 0;
+  for (const w of words) {
+    let ww = measureText(w, font);
+    if (cur > 0 && cur + space + ww <= maxWidth) {
+      cur += space + ww;
+    } else {
+      if (cur > 0) {
+        widest = Math.max(widest, cur);
+        lines++;
+      }
+      // Mot plus long que la ligne : coupé en morceaux.
+      while (ww > maxWidth) {
+        lines++;
+        ww -= maxWidth;
+        widest = maxWidth;
+      }
+      cur = ww;
+    }
+  }
+  widest = Math.max(widest, cur);
+  return { lines, width: Math.min(maxWidth, Math.ceil(widest)) };
+}
+
 /** Calcule les positions (coin supérieur gauche) de tous les nœuds visibles. Ordre des frères conservé. */
 export async function computeLayout(nodes: LayoutInput[], layout: MindLayout): Promise<Map<string, { x: number; y: number }>> {
   const graph: ElkNode = {
