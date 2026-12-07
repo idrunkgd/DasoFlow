@@ -19,7 +19,7 @@ RUN pnpm --filter @dasoflow/engine test \
  && pnpm --filter @dasoflow/web build
 
 FROM node:22-alpine AS runner
-RUN apk add --no-cache postgresql16-client tini && addgroup -S dasoflow && adduser -S dasoflow -G dasoflow
+RUN apk add --no-cache postgresql-client tini && addgroup -S dasoflow && adduser -S dasoflow -G dasoflow
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 UPLOAD_DIR=/data/uploads
 COPY --from=build --chown=dasoflow:dasoflow /repo/apps/web/.next/standalone ./
