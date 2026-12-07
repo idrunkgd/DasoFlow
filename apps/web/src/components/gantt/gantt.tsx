@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import { useUI } from "@/components/providers";
 import { countDescendants, createSibling, deleteTasks, duplicate, indent, moveVertical, outdent } from "@/lib/client/commands";
 import { orderAfter, orderBefore, useProject } from "@/lib/client/store";
-import type { TaskDTO } from "@/lib/model";
+import { levelName, type TaskDTO } from "@/lib/model";
 import { newId, type Op } from "@/lib/ops";
 import { toCalendarDefs } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
@@ -573,11 +573,44 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       window.removeEventListener("resize", close);
     };
   }, [pdfMenu]);
+  // Workpackages proposés à l'impression : éléments de niveau 1 (récapitulatifs), plus les tâches hors WP s'il y en a.
+  const LOOSE = "__loose";
+  const pdfGroups = useMemo(() => {
+    const roots = snap.tasks.filter((t) => !t.parentId);
+    const out = roots.filter((t) => t.isSummary).map((t) => ({ id: t.id, label: `${t.wbs} ${t.name || "Sans nom"}` }));
+    if (roots.some((t) => !t.isSummary)) out.push({ id: LOOSE, label: `Tâches hors ${levelName(snap.project.structure, 1).toLowerCase()}` });
+    return out;
+  }, [snap.tasks, snap.project.structure]);
+  const rootOf = useMemo(() => {
+    const m = new Map<string, string>();
+    let cur = "";
+    for (const t of snap.tasks) {
+      if (!t.parentId) cur = t.isSummary ? t.id : LOOSE;
+      m.set(t.id, cur);
+    }
+    return m;
+  }, [snap.tasks]);
+  const [pdfWps, setPdfWps] = useState<Set<string> | null>(null);
+  const [pdfPerWp, setPdfPerWp] = useState(false);
+  const pdfAll = !pdfWps || pdfGroups.every((g) => pdfWps.has(g.id));
+  const pdfNone = !!pdfWps && !pdfGroups.some((g) => pdfWps.has(g.id));
+  const togglePdfWp = (id: string) =>
+    setPdfWps((cur) => {
+      const n = new Set(cur ?? pdfGroups.map((g) => g.id));
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
   const exportPdf = async (format: PdfFormat, mode: "download" | "print") => {
     setPdfMenu(null);
     setPdfBusy(true);
     try {
-      await exportGanttPdf({ project: snap.project, rows, dependencies: snap.dependencies, critical: effectiveOpts.critical, format, locale }, mode);
+      const sel = pdfAll ? null : pdfWps!;
+      const printed = sel ? rows.filter((t) => sel.has(rootOf.get(t.id) ?? LOOSE)) : rows;
+      const breakBefore = pdfPerWp && pdfGroups.length > 1 ? new Set(printed.filter((t) => !t.parentId && t.isSummary).slice(1).map((t) => t.id)) : undefined;
+      const scope = sel ? `${levelName(snap.project.structure, 1)}s : ${pdfGroups.filter((g) => sel.has(g.id)).map((g) => g.label).join(", ")}` : undefined;
+      await exportGanttPdf({ project: snap.project, rows: printed, dependencies: snap.dependencies, critical: effectiveOpts.critical, format, locale, scope, breakBefore }, mode);
     } catch (err) {
       console.error(err);
       toast.error("L'export PDF a échoué");
@@ -722,7 +755,11 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
               createPortal(
               <>
                 <div className="fixed inset-0 z-[60]" onClick={() => setPdfMenu(null)} />
-                <div role="menu" className="fixed z-[61] panel shadow-[var(--shadow-pop)] p-1 w-[230px] text-[12.5px] animate-in" style={{ top: pdfMenu.top, right: pdfMenu.right }}>
+                <div
+                  role="menu"
+                  className="fixed z-[61] panel shadow-[var(--shadow-pop)] p-1 w-[290px] text-[12.5px] animate-in overflow-y-auto scroll-thin"
+                  style={{ top: pdfMenu.top, right: pdfMenu.right, maxHeight: `calc(100vh - ${pdfMenu.top + 8}px)` }}
+                >
                   {(
                     [
                       ["a3", "download", "Télécharger le PDF (A3 paysage)"],
@@ -730,11 +767,37 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
                       ["a3", "print", "Imprimer…"],
                     ] as const
                   ).map(([format, mode, label]) => (
-                    <button key={label} role="menuitem" className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-2" onClick={() => exportPdf(format, mode)}>
+                    <button key={label} role="menuitem" className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-2 disabled:opacity-40 disabled:hover:bg-transparent" disabled={pdfNone} onClick={() => exportPdf(format, mode)}>
                       {label}
                     </button>
                   ))}
-                  <p className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted leading-snug">Les tâches repliées ou filtrées ne sont pas incluses.</p>
+                  {pdfGroups.length > 0 && (
+                    <div className="mt-1 pt-1.5 border-t border-line" role="group" aria-label="Workpackages à imprimer">
+                      <div className="flex items-center gap-1 px-2.5 pb-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted flex-1">{levelName(snap.project.structure, 1)}s à imprimer</span>
+                        <button className="btn-ghost h-6 px-1.5 text-[11.5px]" onClick={() => setPdfWps(null)}>
+                          Tous
+                        </button>
+                        <button className="btn-ghost h-6 px-1.5 text-[11.5px]" onClick={() => setPdfWps(new Set())}>
+                          Aucun
+                        </button>
+                      </div>
+                      <div className="max-h-[220px] overflow-y-auto scroll-thin">
+                        {pdfGroups.map((g) => (
+                          <label key={g.id} className="flex items-center gap-2 px-2.5 py-1 rounded-md hover:bg-surface-2 cursor-pointer">
+                            <input type="checkbox" className="accent-[var(--brand)]" checked={!pdfWps || pdfWps.has(g.id)} onChange={() => togglePdfWp(g.id)} />
+                            <span className="truncate">{g.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-line cursor-pointer">
+                        <input type="checkbox" className="accent-[var(--brand)]" checked={pdfPerWp} onChange={(e) => setPdfPerWp(e.target.checked)} />
+                        <span>Un {levelName(snap.project.structure, 1).toLowerCase()} par page</span>
+                      </label>
+                      {pdfNone && <p className="px-2.5 pb-1 text-[11px] text-warning">Cochez au moins un élément.</p>}
+                    </div>
+                  )}
+                  <p className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted leading-snug">Les tâches repliées ou filtrées ne sont pas incluses. L&apos;échelle de temps s&apos;ajuste aux éléments imprimés.</p>
                 </div>
               </>,
               document.body,

@@ -38,3 +38,22 @@ test("menu PDF entièrement visible même sur un écran étroit (non coupé par 
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
 });
+
+test("export PDF du Gantt : choix des workpackages à imprimer, un par page", async ({ page }) => {
+  await login(page, { expert: false });
+  await openDemo(page, "gantt");
+  await expect(page.getByRole("grid", { name: "Tableau des tâches" })).toBeVisible();
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  const group = page.getByRole("group", { name: "Workpackages à imprimer" });
+  // 8 workpackages + l'option « un par page »
+  await expect(group.getByRole("checkbox")).toHaveCount(9);
+  await group.getByRole("button", { name: "Aucun" }).click();
+  await expect(page.getByRole("menuitem", { name: "Télécharger le PDF (A3 paysage)" })).toBeDisabled();
+  await group.getByText("2 Mécanique").click();
+  await group.getByText("4 Robotique").click();
+  await page.getByText("Un workpackage par page").click();
+  await page.screenshot({ path: "e2e/screens/gantt-pdf-wp-menu.png" });
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Télécharger le PDF (A4 paysage)" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/-gantt-selection\.pdf$/);
+  await dl.saveAs("e2e/screens/gantt-wp-selection.pdf");
+});

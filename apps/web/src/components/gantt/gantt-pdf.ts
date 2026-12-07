@@ -18,6 +18,10 @@ export interface GanttPdfInput {
   critical: boolean;
   format: PdfFormat;
   locale?: "fr" | "en";
+  /** Périmètre imprimé, rappelé dans l'en-tête (ex. « Workpackages : 1 Études, 3 Automation »). */
+  scope?: string;
+  /** Commencer une nouvelle page avant chacune de ces lignes (un workpackage par page). */
+  breakBefore?: Set<string>;
 }
 
 type RGB = [number, number, number];
@@ -68,7 +72,14 @@ export async function buildGanttPdf(input: GanttPdfInput) {
   const bodyTop = M + HEADER + SCALE_H;
   const bodyBottom = H - M - FOOTER;
   const perPage = Math.max(1, Math.floor((bodyBottom - bodyTop) / ROW));
-  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  // Découpage en pages : pleines, avec saut forcé avant les lignes demandées (un WP par page).
+  const chunks: TaskDTO[][] = [[]];
+  for (const t of rows) {
+    const cur = chunks[chunks.length - 1]!;
+    if (cur.length >= perPage || (cur.length > 0 && input.breakBefore?.has(t.id))) chunks.push([t]);
+    else cur.push(t);
+  }
+  const pages = chunks.length;
 
   // ---- Échelle de temps ajustée à la largeur -----------------------------------
   let lo = Infinity;
@@ -124,8 +135,8 @@ export async function buildGanttPdf(input: GanttPdfInput) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     color(MUTED);
-    const meta = [project.code, project.clientName, `Début ${formatWall(project.startDate)}`, projectFinish ? `Fin prévue ${formatWall(projectFinish)}` : null, `${rows.length} tâches`].filter(Boolean).join("   ·   ");
-    doc.text(pdfText(meta), M + 11, M + 9.3, { baseline: "middle" });
+    const meta = [project.code, project.clientName, `Début ${formatWall(project.startDate)}`, projectFinish ? `Fin prévue ${formatWall(projectFinish)}` : null, `${rows.length} tâches`, input.scope].filter(Boolean).join("   ·   ");
+    doc.text(fit(meta, W - 2 * M - 70), M + 11, M + 9.3, { baseline: "middle" });
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
     color(INDIGO);
@@ -233,7 +244,7 @@ export async function buildGanttPdf(input: GanttPdfInput) {
   // ---- Pages -------------------------------------------------------------------
   for (let page = 0; page < pages; page++) {
     if (page > 0) doc.addPage();
-    const slice = rows.slice(page * perPage, (page + 1) * perPage);
+    const slice = chunks[page]!;
     const bodyH = slice.length * ROW;
     drawHeader();
     drawScaleAndGrid(bodyH);
@@ -351,7 +362,7 @@ export async function buildGanttPdf(input: GanttPdfInput) {
     drawFooter(page + 1);
   }
 
-  const name = `${project.code || "projet"}-gantt.pdf`;
+  const name = `${project.code || "projet"}-gantt${input.scope ? "-selection" : ""}.pdf`;
   return { doc, name };
 }
 

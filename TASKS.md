@@ -63,7 +63,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ Chemin critique, marges, baseline 0, ligne de date d'état, filtres (texte, critiques), repli des groupes
 - ✅ Virtualisation verticale (TanStack Virtual), défilement synchronisé, séparateur redimensionnable
 - ✅ Synchronisation instantanée et bidirectionnelle avec le Mind Map (store unique) et entre utilisateurs (SSE)
-- ✅ Export PDF vectoriel du Gantt (A3 / A4 paysage, échelle ajustée, pagination, liens, légende) et impression via le PDF
+- ✅ Export PDF vectoriel du Gantt (A3 / A4 paysage, échelle ajustée, pagination, liens, légende) et impression via le PDF ; choix des workpackages à imprimer, option un workpackage par page
 - ⬜ Regroupements dans le Gantt (par ressource, statut…) — disponibles dans le Kanban
 
 ## Phase 6 — Ressources, calendriers, charge 🟡
