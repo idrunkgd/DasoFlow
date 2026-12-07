@@ -718,7 +718,8 @@ function MindMapInner() {
           return;
         }
         case e.key === " " && !mod: {
-          // Espace + glisser : déplacement du canevas (géré par React Flow).
+          // Espace maintenu + glisser : rectangle de sélection (géré par React Flow).
+          e.preventDefault();
           return;
         }
         case e.key === "i" && mod: {
@@ -1048,10 +1049,11 @@ function MindMapInner() {
             setTimeout(() => (boxSelecting.current = false), 0);
             wrapRef.current?.focus({ preventScroll: true });
           }}
-          panOnDrag={[1, 2]}
-          panActivationKeyCode="Space"
-          selectionOnDrag
-          selectionKeyCode={null}
+          // Glisser sur le fond : déplacer la carte. Espace maintenu + glisser : rectangle de sélection.
+          panOnDrag={[0, 1, 2]}
+          panActivationKeyCode={null}
+          selectionOnDrag={false}
+          selectionKeyCode="Space"
           multiSelectionKeyCode={["Meta", "Control", "Shift"]}
           deleteKeyCode={null}
           disableKeyboardA11y
@@ -1143,7 +1145,8 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["Ctrl/⌘ + .", "Replier / déployer"],
     ["Ctrl/⌘ + I, double-clic", "Ouvrir le détail (tâche ou achat)"],
     ["Flèches (Maj : ajouter)", "Naviguer entre les nœuds"],
-    ["Espace + glisser", "Déplacer le canevas"],
+    ["Glisser le fond", "Déplacer la carte"],
+    ["Espace + glisser", "Sélectionner plusieurs nœuds (rectangle)"],
     ["Glisser un nœud sur un autre", "Changer de parent"],
     ["Échap", "Quitter l'édition / désélectionner"],
   ];

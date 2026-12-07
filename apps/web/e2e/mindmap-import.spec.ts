@@ -127,13 +127,25 @@ test("Mind Map : après un collage, un clic désélectionne ; la sélection au r
   await page.mouse.click(300, 700);
   await expect(selected).toHaveCount(0);
 
-  // Rectangle de sélection autour des deux lots
+  // Glisser le fond déplace la carte (pas de sélection)
+  const before = (await node("Lot A").boundingBox())!;
+  await page.mouse.move(300, 650);
+  await page.mouse.down();
+  await page.mouse.move(420, 600, { steps: 8 });
+  await page.mouse.up();
+  const after = (await node("Lot A").boundingBox())!;
+  expect(Math.round(after.x - before.x)).toBe(120);
+  await expect(selected).toHaveCount(0);
+
+  // Espace maintenu + glisser : rectangle de sélection autour des deux lots
   const a = (await node("Lot A").boundingBox())!;
   const b = (await node("Lot B").boundingBox())!;
+  await page.keyboard.down("Space");
   await page.mouse.move(Math.min(a.x, b.x) - 30, Math.min(a.y, b.y) - 30);
   await page.mouse.down();
   await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 30, Math.max(a.y + a.height, b.y + b.height) + 30, { steps: 10 });
   await page.mouse.up();
+  await page.keyboard.up("Space");
   await expect(selected).toHaveCount(2);
   await page.mouse.click(300, 700);
   await expect(selected).toHaveCount(0);

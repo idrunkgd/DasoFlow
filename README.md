@@ -105,7 +105,7 @@ Le **Kanban** affiche par défaut les **tâches et sous-tâches** (à partir du 
 | Suppr | supprimer | Inser | insérer une tâche |
 | Ctrl+C / X / V / D | copier / couper / coller / dupliquer | Suppr | supprimer les lignes |
 | Ctrl+. | replier / déployer | Ctrl+I | ouvrir le détail |
-| Espace + glisser | déplacer le canevas | Ctrl+F | filtrer |
+| Glisser le fond / Espace + glisser | déplacer la carte / sélection au rectangle | Ctrl+F | filtrer |
 | Ctrl+Z / Ctrl+Maj+Z | annuler / rétablir (partout) | Ctrl+K | palette de commandes (partout) |
 
 Colonne Prédécesseurs : `12`, `12FS+3j`, `15SS-2j`, `12FS;15FF+1j` (les numéros sont ceux de la colonne ID, immuables).
