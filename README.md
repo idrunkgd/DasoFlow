@@ -122,7 +122,7 @@ Le **montant** d'un achat est le prix total HT de l'offre. Dans la fiche de l'ac
 
 - modèles en un clic (30/70, 30/40/30, 40/50/10) ou tranches libres : libellé, **pourcentage** (le montant se calcule et suit les changements du total), **date de sortie**, case **Facturée** ;
 - le total des tranches ne peut pas dépasser 100 % ; la part non répartie est signalée et comptée à la date de dépense de l'achat ;
-- les graphiques (cumul, dépenses par mois) et l'export Excel placent chaque tranche à sa date de sortie ; l'export ajoute une feuille **Tranches** ; l'indicateur « déjà facturé » additionne les tranches facturées.
+- les graphiques (cumul, dépenses par mois) et l'export Excel placent chaque tranche à sa date de sortie ; **un clic sur un mois** du graphique « Dépenses par mois » filtre la liste sur les achats qui sortent ce mois-là, avec la part de chacun et le total du mois (nouveau clic ou ✕ pour retirer le filtre) ; l'export ajoute une feuille **Tranches** ; l'indicateur « déjà facturé » additionne les tranches facturées.
 
 ## Rapport de statut (slides)
 

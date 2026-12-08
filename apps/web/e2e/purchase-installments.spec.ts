@@ -58,6 +58,29 @@ test("achats : montant total de l'offre, tranches de facturation en %, dates de 
     .toBe("2027-01-15:30,2027-04-10:40,2027-06-30:30");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/purchases-table.png`, fullPage: true });
 
+  const gripperId = randomUUID();
+  // Dépenses par mois : un clic sur avril filtre la liste sur les achats qui sortent ce mois-là
+  await page.request.post(`/api/projects/${pid}/ops`, {
+    data: { clientId: "e2e", ops: [{ op: "purchase.create", purchase: { id: gripperId, name: "Préhenseur", amount: 6900, date: "2027-05-10", supplier: "Schunk" } }] },
+    headers: { Origin: origin },
+  });
+  const rows = page.locator("[data-purchase-row]");
+  await expect(rows).toHaveCount(2);
+  await panel.getByRole("button", { name: "Fermer (Échap)" }).or(panel.locator('button[title="Fermer (Échap)"]')).first().click();
+  await page.locator('[data-month="2027-04"]').click();
+  await expect(page.locator("[data-month-filter]")).toContainText(/avr/i);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-purchase-row", purchaseId);
+  await expect(page.locator("[data-month-total]")).toHaveText("20 000 €");
+  await expect(rows.first().locator("[data-month-part]")).toHaveText("ce mois : 20 000 €");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/purchases-month-filter.png`, fullPage: true });
+  await page.locator('[data-month="2027-05"]').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-purchase-row", gripperId);
+  await page.locator('[data-month="2027-05"]').click();
+  await expect(page.locator("[data-month-filter]")).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+
   // Export Excel : feuille « Tranches »
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Excel/ }).click()]);
   expect(dl.suggestedFilename()).toMatch(/achats\.xlsx$/);

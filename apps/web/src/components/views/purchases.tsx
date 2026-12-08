@@ -1,13 +1,13 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Download, Pencil, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, Download, Pencil, Plus, Search, ShoppingCart, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CommitInput } from "@/components/project/task-panel";
 import { createPurchase, deletePurchases } from "@/lib/client/commands";
 import { purchaseNodeId, useProject } from "@/lib/client/store";
 import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type PurchaseStatus, type TaskDTO } from "@/lib/model";
-import { formatMoney, installmentLines, summarizePurchases, unallocatedPercent, type PurchaseSummary } from "@/lib/purchases";
+import { formatMoney, installmentLines, purchaseOutflows, summarizePurchases, unallocatedPercent, type PurchaseSummary } from "@/lib/purchases";
 import { cn } from "@/lib/utils";
 
 type SortKey = "date" | "name" | "supplier" | "reference" | "task" | "status" | "amount";
@@ -35,6 +35,10 @@ export function Purchases() {
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<PurchaseStatus | null>(null);
   const [lotFilter, setLotFilter] = useState<string>("");
+  /** Mois choisi dans « Dépenses par mois » (AAAA-MM) : la liste ne garde que les achats qui ont une sortie ce mois-là. */
+  const [monthFilter, setMonthFilter] = useState<string | null>(null);
+  const tableRef = useRef<HTMLElement>(null);
+  const outOfMonth = (p: PurchaseDTO, m: string) => purchaseOutflows(p).reduce((s, o) => (o.date?.startsWith(m) ? s + o.amount : s), 0);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "date", dir: 1 });
 
   const taskById = useMemo(() => new Map(snap.tasks.map((t) => [t.id, t])), [snap.tasks]);
@@ -46,6 +50,7 @@ export function Purchases() {
     const ql = q.trim().toLowerCase();
     const list = snap.purchases.filter((p) => {
       if (statusFilter && p.status !== statusFilter) return false;
+      if (monthFilter && !purchaseOutflows(p).some((o) => o.date?.startsWith(monthFilter))) return false;
       if (lotFilter) {
         const lot = lotOf(taskById, p.taskId);
         if (lotFilter === "__project" ? lot !== null : lot?.id !== lotFilter) return false;
@@ -74,8 +79,13 @@ export function Purchases() {
       const c = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "fr", { numeric: true });
       return c * sort.dir || a.order - b.order;
     });
-  }, [snap.purchases, q, statusFilter, lotFilter, sort, taskById]);
+  }, [snap.purchases, q, statusFilter, lotFilter, monthFilter, sort, taskById]);
   const shownTotal = rows.reduce((s, p) => s + p.amount, 0);
+  const monthTotal = monthFilter ? Math.round(rows.reduce((s, p) => s + outOfMonth(p, monthFilter), 0) * 100) / 100 : 0;
+  const pickMonth = (m: string | null) => {
+    setMonthFilter(m);
+    if (m) requestAnimationFrame(() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+  };
 
   const byLot = useMemo(() => {
     const m = new Map<string, { label: string; amount: number }>();
@@ -142,8 +152,8 @@ export function Purchases() {
             </section>
             <section className="panel p-3" aria-labelledby="month-title">
               <h2 id="month-title" className="font-semibold text-[13px]">Dépenses par mois</h2>
-              <p className="text-[11.5px] text-muted mb-2">Engagé (commandé, reçu, facturé) et encore prévu.</p>
-              <MonthlyChart summary={summary} money={money} />
+              <p className="text-[11.5px] text-muted mb-2">Engagé (commandé, reçu, facturé) et encore prévu. Cliquez sur un mois pour filtrer la liste.</p>
+              <MonthlyChart summary={summary} money={money} selected={monthFilter} onSelect={(m) => pickMonth(m === monthFilter ? null : m)} />
             </section>
           </div>
         ) : (
@@ -160,7 +170,7 @@ export function Purchases() {
 
         {snap.purchases.length > 0 && (
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4 items-start">
-            <section className="panel overflow-hidden" aria-label="Tableau des achats">
+            <section ref={tableRef} className="panel overflow-hidden scroll-mt-3" aria-label="Tableau des achats">
               <div className="flex items-center gap-2 p-2 border-b border-line flex-wrap">
                 <div className="relative">
                   <Search className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
@@ -175,6 +185,15 @@ export function Purchases() {
                   ))}
                   <option value="__project">Projet (non affecté)</option>
                 </select>
+                {monthFilter && (
+                  <span className="chip h-7 pl-2.5 pr-1 bg-brand text-white text-[11.5px] gap-1" data-month-filter>
+                    <CalendarDays className="size-3.5" />
+                    Sorties de <span className="capitalize">{monthLabel(monthFilter)}</span>
+                    <button className="size-5 grid place-items-center rounded hover:bg-white/20" onClick={() => setMonthFilter(null)} aria-label="Retirer le filtre du mois" title="Retirer le filtre">
+                      <X className="size-3.5" />
+                    </button>
+                  </span>
+                )}
                 <div className="flex gap-1">
                   {PURCHASE_STATUS.map((s) => (
                     <button
@@ -271,6 +290,11 @@ export function Purchases() {
                                 if (Number.isFinite(n)) update(p.id, { amount: n });
                               }}
                             />
+                            {monthFilter && outOfMonth(p, monthFilter) !== p.amount && (
+                              <span className="block text-right pr-2 -mt-0.5 pb-1 text-[11px] text-brand tabular" title="Part de cet achat qui sort ce mois-là" data-month-part>
+                                ce mois : {money(outOfMonth(p, monthFilter))}
+                              </span>
+                            )}
                           </td>
                           <td className="px-1 border-b border-line/70 text-center">
                             {canPlan && (
@@ -286,11 +310,22 @@ export function Purchases() {
                   <tfoot>
                     <tr className="font-semibold">
                       <td colSpan={6} className="px-3 h-9 text-right text-muted text-[12px]">
-                        {rows.length !== snap.purchases.length ? `Total des ${rows.length} achats affichés` : "Total"}
+                        {rows.length !== snap.purchases.length ? (rows.length === 1 ? "Total de l'achat affiché" : `Total des ${rows.length} achats affichés`) : "Total"}
                       </td>
                       <td className="px-2 text-right tabular">{money(shownTotal)}</td>
                       <td />
                     </tr>
+                    {monthFilter && (
+                      <tr className="font-semibold text-brand">
+                        <td colSpan={6} className="px-3 h-9 text-right text-[12px]">
+                          Sorti en <span className="capitalize">{monthLabel(monthFilter)}</span> (tranches et achats de ce mois)
+                        </td>
+                        <td className="px-2 text-right tabular" data-month-total>
+                          {money(monthTotal)}
+                        </td>
+                        <td />
+                      </tr>
+                    )}
                   </tfoot>
                 </table>
               </div>
@@ -542,7 +577,7 @@ function CumulativeChart({ summary, money }: { summary: PurchaseSummary; money: 
   );
 }
 
-function MonthlyChart({ summary, money }: { summary: PurchaseSummary; money: (n: number) => string }) {
+function MonthlyChart({ summary, money, selected, onSelect }: { summary: PurchaseSummary; money: (n: number) => string; selected: string | null; onSelect: (month: string) => void }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const ms = summary.months;
@@ -588,7 +623,7 @@ function MonthlyChart({ summary, money }: { summary: PurchaseSummary; money: (n:
           const yt = y(m.amount);
           const planned = m.amount - m.committed;
           return (
-            <g key={m.month} opacity={hover === null || hover === i ? 1 : 0.55}>
+            <g key={m.month} opacity={selected ? (selected === m.month ? 1 : 0.35) : hover === null || hover === i ? 1 : 0.55}>
               {m.committed > 0 && <path d={col(x0, yc, y(0), planned <= 0)} fill="var(--viz-committed)" />}
               {planned > 0 && <path d={col(x0, yt, (m.committed > 0 ? yc : y(0)) - (m.committed > 0 ? 2 : 0), true)} fill="var(--viz-planned)" />}
               {(i % every === 0 || i === ms.length - 1) && (
@@ -596,7 +631,21 @@ function MonthlyChart({ summary, money }: { summary: PurchaseSummary; money: (n:
                   {monthLabel(m.month)}
                 </text>
               )}
-              <rect x={M.l + i * band} y={M.t} width={band} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} />
+              {selected === m.month && <rect x={M.l + i * band + 2} y={M.t} width={band - 4} height={ih} rx={4} fill="var(--brand)" opacity={0.07} />}
+              <rect
+                x={M.l + i * band}
+                y={M.t}
+                width={band}
+                height={ih}
+                fill="transparent"
+                className={m.amount > 0 ? "cursor-pointer" : undefined}
+                onMouseEnter={() => setHover(i)}
+                onClick={() => m.amount > 0 && onSelect(m.month)}
+                role={m.amount > 0 ? "button" : undefined}
+                aria-label={m.amount > 0 ? `Filtrer la liste sur ${monthLabel(m.month)} (${money(m.amount)})` : undefined}
+                aria-pressed={m.amount > 0 ? selected === m.month : undefined}
+                data-month={m.month}
+              />
             </g>
           );
         })}
@@ -617,6 +666,7 @@ function MonthlyChart({ summary, money }: { summary: PurchaseSummary; money: (n:
             <span>Total du mois</span>
             <span className="tabular">{money(ms[hover].amount)}</span>
           </div>
+          {ms[hover].amount > 0 && <div className="text-[11px] text-muted mt-1">{selected === ms[hover].month ? "Cliquer pour retirer le filtre" : "Cliquer pour filtrer la liste"}</div>}
         </Tooltip>
       )}
     </div>
