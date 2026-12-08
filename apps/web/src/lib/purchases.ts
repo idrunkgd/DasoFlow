@@ -2,6 +2,16 @@ import type { PurchaseDTO, PurchaseInstallment, TaskDTO } from "./model";
 
 export const COMMITTED_STATUSES = new Set(["ORDERED", "RECEIVED", "INVOICED"]);
 
+/**
+ * Montant retenu d'un achat : le prix de l'offre, ou pour un achat annulé uniquement ce qui a déjà été facturé
+ * (tranches cochées « facturée ») — l'argent réellement sorti.
+ */
+export function effectiveAmount(p: PurchaseDTO): number {
+  if (p.status !== "CANCELLED") return p.amount;
+  return round(installmentLines(p).filter((l) => l.invoiced).reduce((s, l) => s + l.amount, 0));
+}
+export const isCancelled = (p: Pick<PurchaseDTO, "status">) => p.status === "CANCELLED";
+
 export interface PurchaseSummary {
   /** Somme de tous les achats saisis (prévus + engagés). */
   total: number;
@@ -19,6 +29,8 @@ export interface PurchaseSummary {
   undated: number;
   /** Déjà facturé : tranches cochées « facturée », ou achats au statut Facturé sans tranches. */
   invoiced: number;
+  /** Achats annulés : nombre et montant des offres retiré des totaux (hors part déjà facturée). */
+  cancelled: { count: number; amount: number };
   /** Mois consécutifs du premier au dernier achat daté, avec cumul. */
   months: { month: string; amount: number; committed: number; cumulative: number }[];
 }
@@ -50,6 +62,8 @@ export function unallocatedPercent(p: Pick<PurchaseDTO, "installments">): number
  * Sans tranches : tout le montant à la date de l'achat.
  */
 export function purchaseOutflows(p: PurchaseDTO): { date: string | null; amount: number; invoiced: boolean }[] {
+  // Annulé : seules les tranches déjà facturées restent des sorties réelles.
+  if (p.status === "CANCELLED") return installmentLines(p).filter((l) => l.invoiced).map((l) => ({ date: l.date ?? p.date, amount: l.amount, invoiced: true }));
   if (!p.installments?.length) return [{ date: p.date, amount: p.amount, invoiced: p.status === "INVOICED" }];
   const out = installmentLines(p).map((l) => ({ date: l.date ?? p.date, amount: l.amount, invoiced: l.invoiced }));
   const rest = unallocatedPercent(p);
@@ -62,11 +76,18 @@ export function summarizePurchases(purchases: PurchaseDTO[], budget: number | nu
   let committed = 0;
   let undated = 0;
   let invoiced = 0;
+  const cancelled = { count: 0, amount: 0 };
   const byMonth = new Map<string, { amount: number; committed: number }>();
   for (const p of purchases) {
-    total += p.amount;
-    const isCommitted = COMMITTED_STATUSES.has(p.status);
-    if (isCommitted) committed += p.amount;
+    const amount = effectiveAmount(p);
+    if (p.status === "CANCELLED") {
+      cancelled.count += 1;
+      cancelled.amount += p.amount - amount;
+    }
+    total += amount;
+    // La part facturée d'un achat annulé est dépensée : elle compte comme engagée.
+    const isCommitted = COMMITTED_STATUSES.has(p.status) || p.status === "CANCELLED";
+    if (isCommitted) committed += amount;
     // Trésorerie : chaque tranche sort à sa propre date.
     for (const o of purchaseOutflows(p)) {
       if (o.invoiced) invoiced += o.amount;
@@ -112,6 +133,7 @@ export function summarizePurchases(purchases: PurchaseDTO[], budget: number | nu
     usedRatio: budget ? total / budget : null,
     undated: round(undated),
     invoiced: round(invoiced),
+    cancelled: { count: cancelled.count, amount: round(cancelled.amount) },
     months,
   };
 }
@@ -119,7 +141,7 @@ export function summarizePurchases(purchases: PurchaseDTO[], budget: number | nu
 /** Somme des achats d'une tâche et de toute sa descendance (pour les récapitulatives et le Mind Map). */
 export function purchaseTotalsByTask(tasks: TaskDTO[], purchases: PurchaseDTO[]): Map<string, number> {
   const own = new Map<string, number>();
-  for (const p of purchases) if (p.taskId) own.set(p.taskId, (own.get(p.taskId) ?? 0) + p.amount);
+  for (const p of purchases) if (p.taskId) own.set(p.taskId, (own.get(p.taskId) ?? 0) + effectiveAmount(p));
   const children = new Map<string | null, TaskDTO[]>();
   for (const t of tasks) children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
   const out = new Map<string, number>();

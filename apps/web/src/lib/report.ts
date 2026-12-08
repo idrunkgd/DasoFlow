@@ -4,7 +4,7 @@
  */
 import { parseLocal } from "@dasoflow/engine";
 import type { ProjectSnapshot, TaskDTO } from "./model";
-import { summarizePurchases, type PurchaseSummary } from "./purchases";
+import { effectiveAmount, summarizePurchases, type PurchaseSummary } from "./purchases";
 
 export type Rag = "GREEN" | "AMBER" | "RED";
 export const RAG_LABEL: Record<Rag, string> = { GREEN: "Vert", AMBER: "Orange", RED: "Rouge" };
@@ -361,7 +361,7 @@ export function buildReport(
         .filter((t) => !isDone(t) && t.start && t.finish && ((t.start >= asOf && t.start <= horizonEnd) || (t.finish >= asOf && t.finish <= horizonEnd)))
         .map(row)
         .sort(byOrder),
-      purchases: snap.purchases.filter((p) => purchaseRoot(p.taskId)?.id === wp.id).reduce((s, p) => s + p.amount, 0),
+      purchases: snap.purchases.filter((p) => purchaseRoot(p.taskId)?.id === wp.id).reduce((s, p) => s + effectiveAmount(p), 0),
       comment: opts.comments[wp.id] ?? "",
     };
   });
@@ -372,11 +372,12 @@ export function buildReport(
     const r = purchaseRoot(p.taskId);
     const key = r?.id ?? "__project";
     const cur = byWp.get(key) ?? { name: r ? `${r.wbs} ${r.name}` : "Projet (non rattaché)", amount: 0, committed: 0 };
-    cur.amount += p.amount;
-    if (p.status !== "PLANNED") cur.committed += p.amount;
+    const amt = effectiveAmount(p);
+    cur.amount += amt;
+    if (p.status !== "PLANNED") cur.committed += amt;
     byWp.set(key, cur);
   }
-  const statusLabel: Record<string, string> = { PLANNED: "Prévu", ORDERED: "Commandé", RECEIVED: "Reçu", INVOICED: "Facturé" };
+  const statusLabel: Record<string, string> = { PLANNED: "Prévu", ORDERED: "Commandé", RECEIVED: "Reçu", INVOICED: "Facturé", CANCELLED: "Annulé" };
   const manager = snap.members.find((m) => m.userId === snap.project.managerId)?.name ?? "";
 
   return {

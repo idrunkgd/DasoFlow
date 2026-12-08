@@ -7,7 +7,7 @@ import { CommitInput } from "@/components/project/task-panel";
 import { createPurchase, deletePurchases } from "@/lib/client/commands";
 import { purchaseNodeId, useProject } from "@/lib/client/store";
 import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type PurchaseStatus, type TaskDTO } from "@/lib/model";
-import { formatMoney, installmentLines, purchaseOutflows, summarizePurchases, unallocatedPercent, type PurchaseSummary } from "@/lib/purchases";
+import { effectiveAmount, formatMoney, installmentLines, purchaseOutflows, summarizePurchases, unallocatedPercent, type PurchaseSummary } from "@/lib/purchases";
 import { cn } from "@/lib/utils";
 
 type SortKey = "date" | "name" | "supplier" | "reference" | "task" | "status" | "amount";
@@ -80,7 +80,7 @@ export function Purchases() {
       return c * sort.dir || a.order - b.order;
     });
   }, [snap.purchases, q, statusFilter, lotFilter, monthFilter, sort, taskById]);
-  const shownTotal = rows.reduce((s, p) => s + p.amount, 0);
+  const shownTotal = rows.reduce((s, p) => s + effectiveAmount(p), 0);
   const monthTotal = monthFilter ? Math.round(rows.reduce((s, p) => s + outOfMonth(p, monthFilter), 0) * 100) / 100 : 0;
   const pickMonth = (m: string | null) => {
     setMonthFilter(m);
@@ -93,7 +93,7 @@ export function Purchases() {
       const lot = lotOf(taskById, p.taskId);
       const key = lot?.id ?? "__project";
       const e = m.get(key) ?? { label: lot ? `${lot.wbs} ${lot.name}` : "Projet (non affecté)", amount: 0 };
-      e.amount += p.amount;
+      e.amount += effectiveAmount(p);
       m.set(key, e);
     }
     return [...m.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amount - a.amount);
@@ -226,7 +226,13 @@ export function Purchases() {
                     {rows.map((p) => {
                       const st = PURCHASE_STATUS.find((s) => s.v === p.status)!;
                       return (
-                        <tr key={p.id} className={cn("group", openPurchaseId === p.id ? "bg-brand-soft" : "hover:bg-surface-2/60")} data-purchase-row={p.id}>
+                        <tr
+                          key={p.id}
+                          className={cn("group", openPurchaseId === p.id ? "bg-brand-soft" : "hover:bg-surface-2/60", p.status === "CANCELLED" && "[&_input]:line-through [&_input]:text-muted [&_td]:opacity-70")}
+                          data-purchase-row={p.id}
+                          data-cancelled={p.status === "CANCELLED" || undefined}
+                          title={p.status === "CANCELLED" ? `Achat annulé : exclu des totaux${effectiveAmount(p) ? ` (sauf ${money(effectiveAmount(p))} déjà facturés)` : ""}` : undefined}
+                        >
                           <td className="px-1 h-9 border-b border-line/70">
                             <input type="date" className="cell-input tabular" disabled={!canPlan} value={p.date ?? ""} onChange={(e) => update(p.id, { date: e.target.value || null })} aria-label="Date de dépense" />
                           </td>
@@ -413,7 +419,11 @@ function Kpis({ summary, money, canManage, snap }: { summary: PurchaseSummary; m
             </button>
           )}
         </div>
-        <Kpi label="Total des achats saisis" value={money(summary.total)} sub={b ? `${Math.round((summary.total / b) * 100)} % du budget` : undefined} />
+        <Kpi
+          label="Total des achats saisis"
+          value={money(summary.total)}
+          sub={[b ? `${Math.round((summary.total / b) * 100)} % du budget` : "", summary.cancelled.count ? `${summary.cancelled.count} annulé${summary.cancelled.count > 1 ? "s" : ""} (${money(summary.cancelled.amount)}) non compté${summary.cancelled.count > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || undefined}
+        />
         <Kpi label="Engagé (commandé, reçu, facturé)" value={money(summary.committed)} sub={`Prévu : ${money(summary.planned)} · déjà facturé : ${money(summary.invoiced)}`} />
         {summary.remaining !== null ? (
           <Kpi label={summary.overBudget ? "Dépassement du budget" : "Reste disponible"} value={money(Math.abs(summary.remaining))} tone={summary.overBudget ? "danger" : "success"} />

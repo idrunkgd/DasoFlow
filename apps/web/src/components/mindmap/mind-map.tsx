@@ -330,6 +330,7 @@ function MindMapInner() {
               reference: p.reference || undefined,
               date: p.date ? new Date(`${p.date}T12:00`).toLocaleDateString(locale === "en" ? "en-GB" : "fr-BE", { day: "2-digit", month: "2-digit", year: "2-digit" }) : undefined,
               status: { label: st.label, color: st.color },
+              cancelled: p.status === "CANCELLED",
             },
           };
           return {

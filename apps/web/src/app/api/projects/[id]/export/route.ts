@@ -4,7 +4,7 @@ import { projectAccess } from "@/server/permissions";
 import { loadSnapshot } from "@/server/project-store";
 import { toCsv, toMspdi, toOpml } from "@/lib/interop";
 import { PURCHASE_STATUS } from "@/lib/model";
-import { installmentLines, purchaseOutflows, unallocatedPercent } from "@/lib/purchases";
+import { effectiveAmount, installmentLines, purchaseOutflows, unallocatedPercent } from "@/lib/purchases";
 import { formatPredecessors } from "@dasoflow/engine";
 
 /** Export : json | csv | xml (MS Project) | opml | xlsx */
@@ -51,7 +51,7 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
         ["Date", "Libellé", "Fournisseur", "Référence", "WBS", "Tâche", "Lot", "Statut", "Montant HT"].join(";"),
         ...sortedPurchases.map((p) => {
           const t = p.taskId ? taskById.get(p.taskId) : undefined;
-          return [p.date ?? "", p.name, p.supplier, p.reference, t?.wbs ?? "", t?.name ?? "Projet", lotOf(p.taskId), statusLabel(p.status), p.amount.toFixed(2).replace(".", ",")].map(esc).join(";");
+          return [p.date ?? "", p.name, p.supplier, p.reference, t?.wbs ?? "", t?.name ?? "Projet", lotOf(p.taskId), statusLabel(p.status), effectiveAmount(p).toFixed(2).replace(".", ",")].map(esc).join(";");
         }),
       ];
       // BOM UTF-8 + séparateur « ; » : ouverture directe dans Excel (paramètres belges/français).
@@ -78,6 +78,7 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
         { header: "Statut", key: "status", width: 12 },
         { header: "Montant HT", key: "amount", width: 15 },
         { header: "Cumul", key: "cum", width: 15 },
+        { header: "Montant de l'offre", key: "offer", width: 17 },
       ];
       sortedPurchases.forEach((p, i) => {
         const t = p.taskId ? taskById.get(p.taskId) : undefined;
@@ -91,7 +92,9 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
           task: t?.name ?? "Projet",
           lot: lotOf(p.taskId),
           status: statusLabel(p.status),
-          amount: p.amount,
+          // Achat annulé : seule la part déjà facturée est retenue ; le prix de l'offre reste visible en colonne K.
+          amount: effectiveAmount(p),
+          offer: p.amount,
           cum: { formula: r === 2 ? `I${r}` : `J${r - 1}+I${r}` },
         });
       });
@@ -101,12 +104,13 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
       ws.getColumn("date").numFmt = "dd/mm/yyyy";
       ws.getColumn("amount").numFmt = money;
       ws.getColumn("cum").numFmt = money;
-      ws.autoFilter = { from: "A1", to: `J${last}` };
+      ws.getColumn("offer").numFmt = money;
+      ws.autoFilter = { from: "A1", to: `K${last}` };
       head(ws);
 
       const sum = wb.addWorksheet("Synthèse");
       sum.columns = [{ header: "Indicateur", key: "k", width: 40 }, { header: "Montant", key: "v", width: 18 }];
-      const committed = ["Commandé", "Reçu", "Facturé"].map((s) => `SUMIF(Achats!H2:H${last},"${s}",Achats!I2:I${last})`).join("+");
+      const committed = ["Commandé", "Reçu", "Facturé", "Annulé"].map((s) => `SUMIF(Achats!H2:H${last},"${s}",Achats!I2:I${last})`).join("+");
       sum.addRow({ k: `Projet ${snap.project.code} — ${snap.project.name}`, v: null });
       sum.addRow({ k: "Budget achats", v: snap.project.purchaseBudget });
       sum.addRow({ k: "Total des achats saisis", v: { formula: sortedPurchases.length ? `SUM(Achats!I2:I${last})` : "0" } });

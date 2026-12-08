@@ -46,7 +46,7 @@ export interface MindNodeData {
   layout: "horizontal" | "vertical" | "radial";
   onToggle: (id: string) => void;
   /** Nœud « achat » (dépense rattachée à sa tâche parente). */
-  purchase?: { amount: string; supplier?: string; date?: string; reference?: string; status: { label: string; color: string } };
+  purchase?: { amount: string; supplier?: string; date?: string; reference?: string; status: { label: string; color: string }; cancelled?: boolean };
   /** Somme des achats de la branche (mode projet) ; pour la racine : total / budget. */
   purchasesTotal?: string;
   overBudget?: boolean;
@@ -108,12 +108,12 @@ function PurchaseNode({ id, d }: { id: string; d: MindNodeData }) {
       data-kind="purchase"
     >
       <Handle type="target" position={tgt} className={hidden} />
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className={cn("flex items-center gap-1.5 min-w-0", p.cancelled && "opacity-60")} title={p.cancelled ? "Achat annulé : exclu des totaux" : undefined}>
         <span className="grid place-items-center size-[18px] rounded-full shrink-0 text-white" style={{ background: p.status.color }} title={p.status.label}>
           <ShoppingCart className="size-[11px]" />
         </span>
-        <TruncLabel text={d.label} placeholder="Nouvel achat" className="text-[12.5px] font-medium max-w-[200px]" hidden={d.editing} wrap />
-        <span className="text-[12.5px] font-semibold tabular whitespace-nowrap">{p.amount}</span>
+        <TruncLabel text={d.label} placeholder="Nouvel achat" className={cn("text-[12.5px] font-medium max-w-[200px]", p.cancelled && "line-through")} hidden={d.editing} wrap />
+        <span className={cn("text-[12.5px] font-semibold tabular whitespace-nowrap", p.cancelled && "line-through")}>{p.amount}</span>
       </div>
       {d.details && (
         <div className="mt-0.5 pl-[24px] flex items-center gap-1.5 text-[10.5px] text-muted whitespace-nowrap">

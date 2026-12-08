@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { deletePurchases } from "@/lib/client/commands";
 import { purchaseNodeId, useProject } from "@/lib/client/store";
 import { PURCHASE_STATUS, type PurchaseFields } from "@/lib/model";
-import { formatMoney, summarizePurchases } from "@/lib/purchases";
+import { effectiveAmount, formatMoney, installmentLines, summarizePurchases } from "@/lib/purchases";
 import { cn } from "@/lib/utils";
 import { CommitInput } from "./task-panel";
 import { InstallmentsEditor } from "./installments-editor";
@@ -123,6 +123,12 @@ export function PurchasePanel() {
             ))}
           </div>
         </Field>
+        {p.status === "CANCELLED" && (
+          <p className="text-[11.5px] rounded-md px-2 py-1.5 bg-danger/10 text-danger leading-snug" data-cancelled-note>
+            Achat annulé : il reste visible mais n&apos;est plus compté dans le budget, les totaux ni la trésorerie
+            {installmentLines(p).some((l) => l.invoiced) ? `, sauf les tranches déjà facturées (${formatMoney(effectiveAmount(p), cur)})` : ""}. Choisissez un autre statut pour le rétablir.
+          </p>
+        )}
         <InstallmentsEditor p={p} currency={cur} disabled={!canPlan} onChange={(installments, label) => dispatch([{ op: "purchase.update", id: p.id, patch: { installments } }], { label })} />
         <Field label="Rattaché à" hint="La dépense est liée à son niveau supérieur dans le Mind Map. Vous pouvez aussi glisser le nœud sur une autre tâche.">
           <select

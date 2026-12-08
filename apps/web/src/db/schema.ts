@@ -37,7 +37,7 @@ export const dependencyTypeEnum = pgEnum("dependency_type", ["FS", "SS", "FF", "
 export const statusCategoryEnum = pgEnum("status_category", ["TODO", "IN_PROGRESS", "WAITING", "BLOCKED", "REVIEW", "DONE", "CANCELLED"]);
 export const resourceTypeEnum = pgEnum("resource_type", ["WORK", "MATERIAL", "EQUIPMENT", "CONTRACTOR"]);
 export const riskStatusEnum = pgEnum("risk_status", ["OPEN", "MONITORING", "MITIGATED", "CLOSED"]);
-export const purchaseStatusEnum = pgEnum("purchase_status", ["PLANNED", "ORDERED", "RECEIVED", "INVOICED"]);
+export const purchaseStatusEnum = pgEnum("purchase_status", ["PLANNED", "ORDERED", "RECEIVED", "INVOICED", "CANCELLED"]);
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();

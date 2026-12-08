@@ -81,6 +81,22 @@ test("achats : montant total de l'offre, tranches de facturation en %, dates de 
   await expect(page.locator("[data-month-filter]")).toHaveCount(0);
   await expect(rows).toHaveCount(2);
 
+  // Annuler la commande du robot : exclue des totaux, sauf la tranche déjà facturée (15 000 €)
+  const totalKpi = page.getByText("Total des achats saisis").locator("..");
+  await expect(totalKpi).toContainText("56 900 €");
+  await rows.first().hover();
+  await rows.first().getByRole("button", { name: "Ouvrir la fiche" }).click();
+  await panel.getByRole("radio", { name: "Annulé" }).click();
+  await expect(panel.locator("[data-cancelled-note]")).toContainText("sauf les tranches déjà facturées (15 000 €)");
+  await expect(page.locator(`[data-purchase-row="${purchaseId}"]`)).toHaveAttribute("data-cancelled", "true");
+  await expect(totalKpi).toContainText("21 900 €");
+  await expect(totalKpi).toContainText("1 annulé (35 000 €) non compté");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/purchase-cancelled.png` });
+  // Rétablir
+  await panel.getByRole("radio", { name: "Commandé" }).click();
+  await expect(totalKpi).toContainText("56 900 €");
+  await panel.getByRole("radio", { name: "Annulé" }).click();
+
   // Export Excel : feuille « Tranches »
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Excel/ }).click()]);
   expect(dl.suggestedFilename()).toMatch(/achats\.xlsx$/);

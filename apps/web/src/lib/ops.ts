@@ -326,7 +326,7 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
 }
 
 export const DEFAULT_PURCHASE: PurchaseFields = { taskId: null, order: 0, name: "", amount: 0, date: null, reference: "", supplier: "", status: "PLANNED", notes: "", installments: [] };
-const PURCHASE_STATUSES = new Set(["PLANNED", "ORDERED", "RECEIVED", "INVOICED"]);
+const PURCHASE_STATUSES = new Set(["PLANNED", "ORDERED", "RECEIVED", "INVOICED", "CANCELLED"]);
 
 function sanitizePurchase(patch: Partial<PurchaseFields>): Partial<PurchaseFields> {
   const out: Partial<PurchaseFields> = {};

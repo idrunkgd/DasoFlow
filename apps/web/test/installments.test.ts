@@ -53,3 +53,30 @@ describe("Tranches de facturation", () => {
     expect(() => applyOps(s0, [{ op: "purchase.update", id: "p", patch: { installments: [tr("a", 50, "15/01/2027")] } }])).toThrow(/Date de tranche/);
   });
 });
+
+describe("Achat annulé", () => {
+  it("sort des totaux, du budget et de la trésorerie ; les tranches déjà facturées restent comptées", () => {
+    const robot = P({ id: "r", amount: 46500, status: "CANCELLED", installments: [tr("acompte", 30, "2027-01-15", true), tr("solde", 70, "2027-04-10")] });
+    const pince = P({ id: "g", amount: 6900, status: "CANCELLED", date: "2027-02-01" });
+    const autre = P({ id: "o", amount: 10000, status: "ORDERED", date: "2027-03-01" });
+    const s = summarizePurchases([robot, pince, autre], 50000);
+    expect(s.total).toBe(23950);
+    expect(s.committed).toBe(23950);
+    expect(s.cancelled).toEqual({ count: 2, amount: 39450 });
+    expect(s.months.map((m) => [m.month, m.amount])).toEqual([
+      ["2027-01", 13950],
+      ["2027-02", 0],
+      ["2027-03", 10000],
+    ]);
+    expect(purchaseOutflows(pince)).toEqual([]);
+    expect(s.overBudget).toBe(false);
+  });
+
+  it("statut accepté par les opérations, annulation réversible", () => {
+    const s0 = applyOps(emptySnapshot(), [{ op: "purchase.create", purchase: { id: "p", name: "Robot", amount: 1000, status: "ORDERED" } }]);
+    const ops = [{ op: "purchase.update" as const, id: "p", patch: { status: "CANCELLED" as const } }];
+    const s1 = applyOps(s0, ops);
+    expect(s1.purchases[0]!.status).toBe("CANCELLED");
+    expect(applyOps(s1, invertOps(s0, ops)).purchases[0]!.status).toBe("ORDERED");
+  });
+});

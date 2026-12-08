@@ -124,6 +124,8 @@ Le **montant** d'un achat est le prix total HT de l'offre. Dans la fiche de l'ac
 - le total des tranches ne peut pas dépasser 100 % ; la part non répartie est signalée et comptée à la date de dépense de l'achat ;
 - les graphiques (cumul, dépenses par mois) et l'export Excel placent chaque tranche à sa date de sortie ; **un clic sur un mois** du graphique « Dépenses par mois » filtre la liste sur les achats qui sortent ce mois-là, avec la part de chacun et le total du mois (nouveau clic ou ✕ pour retirer le filtre) ; l'export ajoute une feuille **Tranches** ; l'indicateur « déjà facturé » additionne les tranches facturées.
 
+**Annuler une commande** : statut **Annulé** (fiche de l'achat ou colonne Statut). L'achat reste visible, barré, pour l'historique, mais sort du budget, des totaux, de la trésorerie, des sommes du Mind Map et du rapport ; seules ses tranches déjà facturées restent comptées (argent réellement sorti). Un autre statut le rétablit ; Ctrl+Z fonctionne aussi.
+
 ## Rapport de statut (slides)
 
 Onglet **Rapport** : génère en un clic les slides de statut du projet, avec aperçu immédiat.

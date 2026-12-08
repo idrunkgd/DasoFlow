@@ -174,12 +174,13 @@ export interface MemberDTO {
   role: Role;
 }
 
-export type PurchaseStatus = "PLANNED" | "ORDERED" | "RECEIVED" | "INVOICED";
+export type PurchaseStatus = "PLANNED" | "ORDERED" | "RECEIVED" | "INVOICED" | "CANCELLED";
 export const PURCHASE_STATUS: { v: PurchaseStatus; label: string; color: string }[] = [
   { v: "PLANNED", label: "Prévu", color: "#8B8BA7" },
   { v: "ORDERED", label: "Commandé", color: "#3434E8" },
   { v: "RECEIVED", label: "Reçu", color: "#0E9F6E" },
   { v: "INVOICED", label: "Facturé", color: "#202037" },
+  { v: "CANCELLED", label: "Annulé", color: "#E5484D" },
 ];
 
 /** Achat rattaché à une tâche (son « N+1 » dans le Mind Map) ou au projet (taskId nul). */
