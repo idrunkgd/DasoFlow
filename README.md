@@ -138,6 +138,13 @@ Onglet **Rapport** : génère en un clic les slides de statut du projet, avec ap
 - **Export PowerPoint** (formes, textes et tableaux natifs, entièrement modifiables) ou **PDF** (identique à l'aperçu). Les longs tableaux sont paginés automatiquement.
 - Réglages et commentaires mémorisés dans le navigateur, par projet.
 
+## Interface : navigation et taille d'affichage
+
+- **Barre latérale** sombre, en sections (Mon travail, Projets, Équipe). La sélection glisse d'une page à l'autre. **Ctrl+\\** ou la poignée ronde au bord replie la barre en rail d'icônes, avec infobulles.
+- **Menu du compte** (carte en bas de la barre) : mon compte et mot de passe, thème clair ou sombre, **taille d'affichage** (Standard / Grand), langue, déconnexion.
+- **Onglets de projet** : l'onglet actif est souligné par un trait qui glisse, un halo suit la souris. Les onglets qui ne tiennent pas dans la largeur passent dans **Plus**.
+- **Taille d'affichage Grand** : textes, menus, boutons, champs et lignes du Gantt agrandis, mémorisé par navigateur.
+
 ## Raccourcis essentiels
 
 | Mind Map | | Gantt / Liste | |

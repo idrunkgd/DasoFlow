@@ -55,7 +55,8 @@ test("groupes Utilisateur / Administrateur : création du compte, droits, change
   await expect(cp).toHaveURL(/\/$/);
 
   // Mon compte : changement de son mot de passe
-  await cp.getByRole("button", { name: /Mon compte/ }).click();
+  await cp.getByRole("button", { name: /^Compte de / }).click();
+  await cp.getByRole("menuitem", { name: /Mon compte/ }).click();
   const dlg = cp.getByRole("dialog", { name: "Mon compte" });
   await dlg.getByLabel("Mot de passe actuel").fill(colleague.password);
   await dlg.getByLabel("Nouveau mot de passe", { exact: true }).fill("NouveauSecret2027");

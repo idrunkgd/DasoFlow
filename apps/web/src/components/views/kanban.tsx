@@ -185,7 +185,7 @@ export function Kanban() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface overflow-x-auto scroll-thin">
+      <div className="view-toolbar shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface overflow-x-auto scroll-thin">
         <span className="text-[11.5px] text-muted mr-1 whitespace-nowrap">Regrouper par</span>
         <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
           {(

@@ -12,6 +12,9 @@ interface UIContext {
   /** Mode simple (par défaut) : interface épurée ; mode expert : tous les paramètres MS Project. */
   expert: boolean;
   toggleExpert: () => void;
+  /** Taille d'affichage de l'interface (texte, menus, boutons). */
+  size: "standard" | "large";
+  setSize: (s: "standard" | "large") => void;
   t: (k: MessageKey) => string;
 }
 
@@ -26,12 +29,20 @@ export function Providers({
   locale: initialLocale,
   theme: initialTheme,
   expert: initialExpert = false,
+  size: initialSize = "standard",
 }: {
   children: React.ReactNode;
   locale: Locale;
   theme: "light" | "dark";
   expert?: boolean;
+  size?: "standard" | "large";
 }) {
+  const [size, setSizeState] = useState(initialSize);
+  const setSize = useCallback((s: "standard" | "large") => {
+    setSizeState(s);
+    document.documentElement.dataset.size = s;
+    setCookie("df_size", s);
+  }, []);
   const [expert, setExpert] = useState(initialExpert);
   const toggleExpert = useCallback(() => {
     setExpert((cur) => {
@@ -55,13 +66,13 @@ export function Providers({
     });
   }, []);
   const value = useMemo(
-    () => ({ locale, setLocale, theme, toggleTheme, expert, toggleExpert, t: (k: MessageKey) => translate(locale, k) }),
-    [locale, setLocale, theme, toggleTheme, expert, toggleExpert],
+    () => ({ locale, setLocale, theme, toggleTheme, expert, toggleExpert, size, setSize, t: (k: MessageKey) => translate(locale, k) }),
+    [locale, setLocale, theme, toggleTheme, expert, toggleExpert, size, setSize],
   );
   return (
     <Ctx.Provider value={value}>
       {children}
-      <Toaster theme={theme} position="bottom-right" toastOptions={{ style: { fontSize: 12.5 } }} />
+      <Toaster theme={theme} position="bottom-right" toastOptions={{ style: { fontSize: size === "large" ? 15 : 13.5 } }} />
     </Ctx.Provider>
   );
 }

@@ -84,7 +84,7 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
           void load();
         }}
       >
-        <Bell className="size-4" />
+        <Bell className="size-[19px]" />
         {unread > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--danger)] text-white text-[9.5px] font-semibold grid place-items-center tabular" data-testid="notif-badge">
             {unread > 99 ? "99+" : unread}

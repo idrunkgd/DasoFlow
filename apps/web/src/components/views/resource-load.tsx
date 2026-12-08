@@ -78,10 +78,10 @@ export function ResourceLoad() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="h-10 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-surface">
+      <div className="view-toolbar shrink-0 flex items-center gap-2 px-3 border-b border-line bg-surface">
         <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
           {(["day", "week", "month"] as const).map((b) => (
-            <button key={b} className={cn("btn h-6 px-2 text-[11.5px]", bucket === b ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setBucket(b)}>
+            <button key={b} className={cn("btn h-[calc(var(--h-btn)-6px)] px-2.5", bucket === b ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setBucket(b)}>
               {b === "day" ? "Jour" : b === "week" ? "Semaine" : "Mois"}
             </button>
           ))}

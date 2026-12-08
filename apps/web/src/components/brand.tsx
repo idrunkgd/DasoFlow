@@ -11,9 +11,9 @@ export function DasolabsMark({ className, title = "Dasolabs" }: { className?: st
 export function DasoFlowLogo({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <span className="flex items-center gap-2 select-none">
-      <DasolabsMark className="h-5 w-4 text-[var(--brand)]" />
+      <DasolabsMark className="h-6 w-5 text-[var(--brand)]" />
       {!collapsed && (
-        <span className="font-semibold tracking-tight text-[15px]">
+        <span className="font-semibold tracking-tight text-[18px]">
           Daso<span className="text-[var(--brand)]">Flow</span>
         </span>
       )}

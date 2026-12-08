@@ -33,7 +33,7 @@ import { newId, type Op } from "@/lib/ops";
 import { toCalendarDefs } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { COLUMN_BY_KEY, COLUMNS, DEFAULT_VISIBLE, type ColumnDef } from "./columns";
-import { GHOST, Grid, HEADER_H, ROW_H, type ActiveCell } from "./grid";
+import { GHOST, Grid, HEADER_H, ROW_H, setGanttDensity, type ActiveCell } from "./grid";
 import { PX_PER_DAY, ZOOM_LABEL, ZOOMS, type Zoom } from "./scale";
 import { Timeline, type TimelineOptions } from "./timeline";
 
@@ -156,7 +156,10 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   const rightRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const master = withTimeline ? rightRef : leftRef;
+  const { size } = useUI();
+  setGanttDensity(size);
   const virt = useVirtualizer({ count: rowCount, getScrollElement: () => master.current, estimateSize: () => ROW_H, overscan: 15, scrollMargin: HEADER_H });
+  useEffect(() => virt.measure(), [size, virt]);
   const virtual = virt.getVirtualItems().map((v) => ({ index: v.index, start: v.start - HEADER_H }));
   const totalHeight = rowCount * ROW_H + 120;
 
@@ -653,7 +656,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="no-print h-10 shrink-0 flex items-center gap-0.5 px-2 border-b border-line bg-surface overflow-x-auto scroll-thin">
+      <div className="no-print view-toolbar shrink-0 flex items-center gap-0.5 px-2 border-b border-line bg-surface overflow-x-auto scroll-thin">
         {canPlan && (
           <>
             <button className="btn-ghost" onClick={() => insertTask(false)} title="Insérer une tâche (Inser)">
@@ -688,7 +691,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
         )}
         <div className="relative">
           <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
-          <input id="gantt-filter" className="input h-7 w-[170px] pl-7" placeholder="Filtrer (Ctrl+F)" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setFilter("")} />
+          <input id="gantt-filter" className="input h-[var(--h-btn)] w-[190px] pl-8" placeholder="Filtrer (Ctrl+F)" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setFilter("")} />
         </div>
         {expert && (
           <>
@@ -707,7 +710,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             <div className="w-px h-5 bg-line mx-1" />
             <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
               {(expert ? ZOOMS : (["day", "week", "month"] as Zoom[])).map((z) => (
-                <button key={z} className={cn("btn h-6 px-2 text-[11.5px]", zoom === z ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setZoom(z)}>
+                <button key={z} className={cn("btn h-[calc(var(--h-btn)-6px)] px-2.5", zoom === z ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setZoom(z)}>
                   {ZOOM_LABEL[z]}
                 </button>
               ))}
@@ -724,13 +727,13 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             <button className="btn-icon" data-active={opts.critical} onClick={opt("critical")} title="Chemin critique">
               <Route className="size-3.5" />
             </button>
-            <button className="btn-ghost h-7 px-1.5 text-[11.5px]" data-active={opts.slack} onClick={opt("slack")} title="Afficher les marges">
+            <button className="btn-ghost px-2" data-active={opts.slack} onClick={opt("slack")} title="Afficher les marges">
               <span className={cn(opts.slack && "text-brand")}>Marges</span>
             </button>
             <button className="btn-icon" data-active={opts.links} onClick={opt("links")} title="Afficher les liens">
               {opts.links ? <Link2 className="size-3.5" /> : <Link2Off className="size-3.5" />}
             </button>
-            <button className="btn-ghost h-7 px-1.5 text-[11.5px]" disabled={!hasBaseline} data-active={opts.baseline} onClick={opt("baseline")} title={hasBaseline ? "Afficher la baseline" : "Aucune baseline enregistrée"}>
+            <button className="btn-ghost px-2" disabled={!hasBaseline} data-active={opts.baseline} onClick={opt("baseline")} title={hasBaseline ? "Afficher la baseline" : "Aucune baseline enregistrée"}>
               Baseline
             </button>
               </>

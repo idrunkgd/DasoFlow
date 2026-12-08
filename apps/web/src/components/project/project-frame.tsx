@@ -29,6 +29,7 @@ import { useUI } from "@/components/providers";
 import { useProject } from "@/lib/client/store";
 import type { MessageKey } from "@/lib/i18n";
 import { cn, formatWall } from "@/lib/utils";
+import { ProjectTabs } from "./project-tabs";
 import { PurchasePanel } from "./purchase-panel";
 import { TaskPanel } from "./task-panel";
 
@@ -143,15 +144,23 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <header className={cn("no-print shrink-0 border-b border-line bg-surface", fullscreen && "hidden")}>
-        <div className="h-11 flex items-center gap-3 px-4">
-          <div className="min-w-0 flex items-center gap-2">
-            <span className="size-2.5 rounded-sm shrink-0" style={{ background: snap?.project.color ?? "var(--brand)" }} />
-            <span className="font-mono text-[11px] text-muted">{snap?.project.code}</span>
-            <h1 className="font-semibold truncate text-[14px]">{snap?.project.name ?? "…"}</h1>
-            {snap?.project.clientName && <span className="text-muted truncate hidden md:inline">· {snap.project.clientName}</span>}
+      <header className={cn("df-proj-head no-print shrink-0", fullscreen && "hidden")} style={{ "--proj": snap?.project.color ?? "var(--brand)" } as React.CSSProperties}>
+        <div className="flex items-center gap-3 px-5" style={{ height: "var(--header-h)" }}>
+          <div className="min-w-0 flex items-center gap-3">
+            <span className="df-proj-badge" aria-hidden>
+              {(snap?.project.code || snap?.project.name || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <h1 className="font-semibold truncate leading-tight" style={{ fontSize: "var(--title-fs)" }}>
+                {snap?.project.name ?? "…"}
+              </h1>
+              <div className="flex items-center gap-2 text-[12.5px] text-muted leading-tight mt-0.5">
+                {snap?.project.code && <span className="font-mono">{snap.project.code}</span>}
+                {snap?.project.clientName && <span className="truncate">· {snap.project.clientName}</span>}
+              </div>
+            </div>
           </div>
-          <div className="ml-auto flex items-center gap-1 text-[11.5px] text-muted">
+          <div className="ml-auto flex items-center gap-1 text-muted" style={{ fontSize: "var(--fs-ui)" }}>
             {snap?.projectFinish && (
               <span className="hidden lg:inline mr-2">
                 Fin prévue <b className="text-fg tabular">{formatWall(snap.projectFinish, false, locale)}</b>
@@ -178,32 +187,22 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
               )}
             </span>
             {role && expert && <span className="chip bg-surface-2 text-fg-2 mr-1">{role}</span>}
-            <button className="btn-icon" onClick={undo} disabled={!canUndo} title="Annuler (Ctrl+Z)">
-              <Undo2 className="size-4" />
+            <button className="btn-icon" onClick={undo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler">
+              <Undo2 className="size-[18px]" />
             </button>
-            <button className="btn-icon" onClick={redo} disabled={!canRedo} title="Rétablir (Ctrl+Shift+Z)">
-              <Redo2 className="size-4" />
+            <button className="btn-icon" onClick={redo} disabled={!canRedo} title="Rétablir (Ctrl+Shift+Z)" aria-label="Rétablir">
+              <Redo2 className="size-[18px]" />
             </button>
           </div>
         </div>
-        <nav className="flex items-center gap-0.5 px-2 -mb-px overflow-x-auto scroll-thin">
-          {TABS.filter((tab) => expert || !tab.expert || tab.seg === seg).map((tab) => (
-            <Link
-              key={tab.seg}
-              href={`/projects/${projectId}/${tab.seg}`}
-              className={cn(
-                "flex items-center gap-1.5 h-8 px-2.5 border-b-2 text-[12.5px] font-medium whitespace-nowrap transition-colors",
-                seg === tab.seg ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg",
-              )}
-            >
-              <tab.icon className="size-3.5" strokeWidth={1.75} />
-              {t(tab.key)}
-            </Link>
-          ))}
-        </nav>
+        <ProjectTabs
+          tabs={TABS.filter((tab) => expert || !tab.expert || tab.seg === seg).map((tab) => ({ seg: tab.seg, label: t(tab.key), icon: tab.icon }))}
+          active={seg}
+          hrefOf={(sg) => `/projects/${projectId}/${sg}`}
+        />
       </header>
       <div className="flex-1 min-h-0 relative flex">
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <div className="relative flex-1 min-w-0 min-h-0 flex flex-col">
           {snap ? (
             children
           ) : (
@@ -211,18 +210,18 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
               <Loader2 className="size-5 animate-spin" />
             </div>
           )}
+          {(seg === "gantt" || seg === "mindmap") && (
+            <button
+              className="no-print btn-outline absolute right-3 bottom-3 z-20 shadow-sm"
+              onClick={toggleFullscreen}
+              title={fullscreen ? "Quitter le plein écran" : "Plein écran"}
+            >
+              {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            </button>
+          )}
         </div>
         {snap && <TaskPanel />}
         {snap && <PurchasePanel />}
-        {(seg === "gantt" || seg === "mindmap") && (
-          <button
-            className="no-print btn-outline absolute right-3 bottom-3 z-20 shadow-sm"
-            onClick={toggleFullscreen}
-            title={fullscreen ? "Quitter le plein écran" : "Plein écran"}
-          >
-            {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-          </button>
-        )}
       </div>
     </div>
   );

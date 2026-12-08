@@ -42,7 +42,7 @@ export function CalendarView() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="h-10 shrink-0 flex items-center gap-1 px-3 border-b border-line bg-surface">
+      <div className="view-toolbar shrink-0 flex items-center gap-1 px-3 border-b border-line bg-surface">
         <button className="btn-icon" onClick={() => setCursor((c) => (c.m === 0 ? { y: c.y - 1, m: 11 } : { y: c.y, m: c.m - 1 }))} aria-label="Mois précédent">
           <ChevronLeft className="size-4" />
         </button>

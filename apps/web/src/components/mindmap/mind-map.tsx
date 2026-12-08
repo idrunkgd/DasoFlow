@@ -874,7 +874,7 @@ function MindMapInner() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="no-print h-10 shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface">
+      <div className="no-print view-toolbar shrink-0 flex items-center gap-1 px-2 border-b border-line bg-surface">
         <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
           <button className="btn-icon h-6 w-6" data-active={layout === "horizontal"} onClick={() => setLayout("horizontal")} title="Disposition horizontale">
             <GitFork className="size-3.5 -rotate-90" />

@@ -47,7 +47,7 @@ export function Documents() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="h-10 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-surface">
+      <div className="view-toolbar shrink-0 flex items-center gap-2 px-3 border-b border-line bg-surface">
         <h2 className="font-semibold">Documents</h2>
         <span className="text-muted text-[12px]">{docs.length}</span>
         {canTrack && (

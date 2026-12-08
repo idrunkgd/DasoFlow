@@ -17,10 +17,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme = jar.get("df_theme")?.value === "dark" ? "dark" : "light";
   const expert = jar.get("df_mode")?.value === "expert";
   const locale: Locale = jar.get("df_locale")?.value === "en" ? "en" : "fr";
+  const size = jar.get("df_size")?.value === "large" ? "large" : "standard";
   return (
-    <html lang={locale} className={theme === "dark" ? "dark" : ""} suppressHydrationWarning>
+    <html lang={locale} className={theme === "dark" ? "dark" : ""} data-size={size} suppressHydrationWarning>
       <body>
-        <Providers locale={locale} theme={theme} expert={expert}>
+        <Providers locale={locale} theme={theme} expert={expert} size={size}>
           {children}
         </Providers>
       </body>

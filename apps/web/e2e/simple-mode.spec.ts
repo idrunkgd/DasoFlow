@@ -5,7 +5,7 @@ test("mode simple : interface épurée, planning complet en quelques clics", asy
   await login(page, { expert: false });
   // Navigation réduite à l'essentiel
   await expect(page.getByRole("link", { name: "Portefeuille" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Mode simple/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Mode expert/ })).toHaveAttribute("aria-pressed", "false");
 
   const id = await createProject(page, `SMP-${Date.now().toString(36).toUpperCase()}`);
   await page.goto(`/projects/${id}/gantt`);

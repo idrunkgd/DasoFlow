@@ -7,7 +7,11 @@ import type { TaskDTO } from "@/lib/model";
 import { cn } from "@/lib/utils";
 import type { ColumnCtx, ColumnDef } from "./columns";
 
-export const ROW_H = 28;
+/** Hauteur de ligne du Gantt, selon la taille d'affichage (liaison vivante : relue à chaque rendu). */
+export let ROW_H = 30;
+export function setGanttDensity(size: "standard" | "large") {
+  ROW_H = size === "large" ? 34 : 30;
+}
 export const HEADER_H = 44;
 export const GHOST = "__ghost";
 
@@ -88,7 +92,7 @@ function CellEditor({
       onCancel();
     }
   };
-  const cls = "absolute inset-0 w-full h-full px-1.5 bg-surface outline-none border-2 border-[var(--brand)] text-[12.5px] z-10";
+  const cls = "absolute inset-0 w-full h-full px-1.5 bg-surface outline-none border-2 border-[var(--brand)] text-[length:var(--grid-fs)] z-10";
   if (col.editor === "select") {
     return (
       <select
@@ -175,7 +179,7 @@ export function Grid(p: GridProps) {
               key={col.key}
               role="gridcell"
               className={cn(
-                "relative shrink-0 border-r border-line/60 px-1.5 flex items-center overflow-hidden whitespace-nowrap text-[12.5px]",
+                "relative shrink-0 border-r border-line/60 px-1.5 flex items-center overflow-hidden whitespace-nowrap text-[length:var(--grid-fs)]",
                 col.align === "right" && "justify-end",
                 col.align === "center" && "justify-center",
                 isActive && !isEditing && "outline outline-2 -outline-offset-2 outline-[var(--brand)]",
