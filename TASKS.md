@@ -94,6 +94,7 @@ Légende : ✅ fait et testé · 🟡 partiel · ⬜ à faire. Mise à jour : 29
 - ✅ Checklist par tâche (cochable par les collaborateurs), compteur sur le Kanban
 - ✅ Statut et avancement synchronisés (client et serveur), annulation groupée
 - ✅ Ressource créée et liée à chaque nouveau compte
+- ✅ Achats : tranches de facturation en % du montant de l'offre, date de sortie par tranche, trésorerie mensuelle par date de sortie, feuille Excel « Tranches »
 - ✅ Sauvegardes quotidiennes intégrées (base + pièces jointes, rotation, téléchargement depuis l'administration)
 - ✅ 6 rôles, permissions par projet vérifiées côté serveur, isolation des clients externes
 - ✅ Journal d'audit (toutes les opérations), synchronisation entre utilisateurs, gestion des conflits

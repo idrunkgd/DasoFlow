@@ -8,6 +8,7 @@ import { PURCHASE_STATUS, type PurchaseFields } from "@/lib/model";
 import { formatMoney, summarizePurchases } from "@/lib/purchases";
 import { cn } from "@/lib/utils";
 import { CommitInput } from "./task-panel";
+import { InstallmentsEditor } from "./installments-editor";
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -75,7 +76,7 @@ export function PurchasePanel() {
           <CommitInput advance inputRef={nameRef} value={p.name} disabled={!canPlan} onCommit={(name) => update({ name })} placeholder="Ex. Robot ABB IRB 1300, armoire électrique…" className="w-full h-9 text-[14px] font-medium" />
         </Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label={`Montant HT (${cur === "EUR" ? "€" : cur})`}>
+          <Field label={`Montant total HT (${cur === "EUR" ? "€" : cur})`}>
             <CommitInput
               advance
               type="number"
@@ -89,7 +90,7 @@ export function PurchasePanel() {
               }}
             />
           </Field>
-          <Field label="Date de dépense">
+          <Field label="Date de dépense" hint={p.installments?.length ? "Sert à la part non répartie" : undefined}>
             <input type="date" className="input w-full" disabled={!canPlan} value={p.date ?? ""} onChange={(e) => update({ date: e.target.value || null })} />
           </Field>
         </div>
@@ -122,6 +123,7 @@ export function PurchasePanel() {
             ))}
           </div>
         </Field>
+        <InstallmentsEditor p={p} currency={cur} disabled={!canPlan} onChange={(installments, label) => dispatch([{ op: "purchase.update", id: p.id, patch: { installments } }], { label })} />
         <Field label="Rattaché à" hint="La dépense est liée à son niveau supérieur dans le Mind Map. Vous pouvez aussi glisser le nœud sur une autre tâche.">
           <select
             className="input w-full"

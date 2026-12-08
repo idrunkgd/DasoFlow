@@ -325,7 +325,7 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
   }
 }
 
-export const DEFAULT_PURCHASE: PurchaseFields = { taskId: null, order: 0, name: "", amount: 0, date: null, reference: "", supplier: "", status: "PLANNED", notes: "" };
+export const DEFAULT_PURCHASE: PurchaseFields = { taskId: null, order: 0, name: "", amount: 0, date: null, reference: "", supplier: "", status: "PLANNED", notes: "", installments: [] };
 const PURCHASE_STATUSES = new Set(["PLANNED", "ORDERED", "RECEIVED", "INVOICED"]);
 
 function sanitizePurchase(patch: Partial<PurchaseFields>): Partial<PurchaseFields> {
@@ -342,6 +342,17 @@ function sanitizePurchase(patch: Partial<PurchaseFields>): Partial<PurchaseField
   if (out.status !== undefined && !PURCHASE_STATUSES.has(out.status)) throw new OpError("Statut d'achat invalide");
   for (const k of ["name", "reference", "supplier"] as const) if (out[k] !== undefined) out[k] = String(out[k]).slice(0, 300);
   if (out.notes !== undefined) out.notes = String(out.notes).slice(0, 5000);
+  if (out.installments !== undefined) {
+    if (!Array.isArray(out.installments) || out.installments.length > 36) throw new OpError("Tranches de facturation invalides (36 maximum)");
+    out.installments = out.installments.map((i) => {
+      const percent = Math.round(Number(i.percent) * 100) / 100;
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new OpError("Pourcentage de tranche invalide (0 à 100)");
+      if (i.date !== null && i.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(i.date)) throw new OpError("Date de tranche invalide (AAAA-MM-JJ)");
+      return { id: String(i.id || newId()), label: String(i.label ?? "").slice(0, 120), percent, date: i.date ?? null, invoiced: !!i.invoiced };
+    });
+    const total = out.installments.reduce((s, i) => s + i.percent, 0);
+    if (total > 100.005) throw new OpError(`Les tranches dépassent 100 % (${Math.round(total * 100) / 100} %)`);
+  }
   return out;
 }
 
@@ -354,7 +365,7 @@ export function cloneSnapshot(s: ProjectSnapshot): ProjectSnapshot {
     assignments: s.assignments.map((a) => ({ ...a })),
     mindmap: s.mindmap.map((m) => ({ ...m })),
     taskLabels: s.taskLabels.map((l) => ({ ...l })),
-    purchases: (s.purchases ?? []).map((p) => ({ ...p })),
+    purchases: (s.purchases ?? []).map((p) => ({ ...p, installments: (p.installments ?? []).map((i) => ({ ...i })) })),
     checklist: (s.checklist ?? []).map((c) => ({ ...c })),
   };
 }

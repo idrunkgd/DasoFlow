@@ -7,7 +7,7 @@ import { CommitInput } from "@/components/project/task-panel";
 import { createPurchase, deletePurchases } from "@/lib/client/commands";
 import { purchaseNodeId, useProject } from "@/lib/client/store";
 import { PURCHASE_STATUS, type ProjectSnapshot, type PurchaseDTO, type PurchaseStatus, type TaskDTO } from "@/lib/model";
-import { formatMoney, summarizePurchases, type PurchaseSummary } from "@/lib/purchases";
+import { formatMoney, installmentLines, summarizePurchases, unallocatedPercent, type PurchaseSummary } from "@/lib/purchases";
 import { cn } from "@/lib/utils";
 
 type SortKey = "date" | "name" | "supplier" | "reference" | "task" | "status" | "amount";
@@ -137,7 +137,7 @@ export function Purchases() {
               <h2 id="cum-title" className="font-semibold text-[13px]">
                 Cumul des achats {summary.budget !== null && <span className="font-normal text-muted">par rapport au budget</span>}
               </h2>
-              <p className="text-[11.5px] text-muted mb-2">Montant cumulé à la fin de chaque mois (achats datés).</p>
+              <p className="text-[11.5px] text-muted mb-2">Montant cumulé à la fin de chaque mois, selon la date de sortie de chaque tranche de facturation (ou de l'achat).</p>
               <CumulativeChart summary={summary} money={money} />
             </section>
             <section className="panel p-3" aria-labelledby="month-title">
@@ -199,7 +199,7 @@ export function Purchases() {
                       {header("reference", "Référence", "w-[124px]")}
                       {header("task", "Rattaché à", "w-[170px]")}
                       {header("status", "Statut", "w-[132px]")}
-                      {header("amount", "Montant HT", "w-[118px] text-right")}
+                      {header("amount", "Montant total HT", "w-[130px] text-right")}
                       <th className="px-2 h-8 border-b border-line bg-surface sticky top-0 z-10 w-[36px]" aria-label="Actions" />
                     </tr>
                   </thead>
@@ -214,6 +214,19 @@ export function Purchases() {
                           <td className="px-1 border-b border-line/70">
                             <div className="flex items-center gap-1">
                               <CommitInput value={p.name} disabled={!canPlan} placeholder="Sans libellé" className="cell-input font-medium" onCommit={(name) => update(p.id, { name })} />
+                              {p.installments?.length ? (
+                                <button
+                                  className={cn("chip h-5 px-1.5 text-[10.5px] shrink-0 tabular border", unallocatedPercent(p) > 0.004 ? "border-warning text-warning" : "border-line text-fg-2")}
+                                  onClick={() => open(p.id)}
+                                  title={installmentLines(p)
+                                    .map((l) => `${l.label || "Tranche"} : ${String(l.percent).replace(".", ",")} % = ${money(l.amount)}${l.date ? ` le ${l.date.split("-").reverse().join("/")}` : ""}${l.invoiced ? " (facturée)" : ""}`)
+                                    .concat(unallocatedPercent(p) > 0.004 ? [`Non réparti : ${String(unallocatedPercent(p)).replace(".", ",")} %`] : [])
+                                    .join("\n")}
+                                  aria-label={`${p.installments.length} tranches de facturation`}
+                                >
+                                  {p.installments.filter((i) => i.invoiced).length}/{p.installments.length} tranches
+                                </button>
+                              ) : null}
                               <button className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => open(p.id)} title="Ouvrir la fiche (notes, détails)" aria-label="Ouvrir la fiche">
                                 <Pencil className="size-3" />
                               </button>
@@ -366,7 +379,7 @@ function Kpis({ summary, money, canManage, snap }: { summary: PurchaseSummary; m
           )}
         </div>
         <Kpi label="Total des achats saisis" value={money(summary.total)} sub={b ? `${Math.round((summary.total / b) * 100)} % du budget` : undefined} />
-        <Kpi label="Engagé (commandé, reçu, facturé)" value={money(summary.committed)} sub={`Prévu : ${money(summary.planned)}`} />
+        <Kpi label="Engagé (commandé, reçu, facturé)" value={money(summary.committed)} sub={`Prévu : ${money(summary.planned)} · déjà facturé : ${money(summary.invoiced)}`} />
         {summary.remaining !== null ? (
           <Kpi label={summary.overBudget ? "Dépassement du budget" : "Reste disponible"} value={money(Math.abs(summary.remaining))} tone={summary.overBudget ? "danger" : "success"} />
         ) : (

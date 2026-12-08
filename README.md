@@ -116,6 +116,14 @@ Le **Kanban** affiche par défaut les **tâches et sous-tâches** (à partir du 
 - **Statut et avancement liés** : 100 % fait passer la tâche « Terminée » ; repasser sous 100 % la remet « En cours » (« À faire » à 0 %) ; une tâche « À faire » qui avance passe « En cours ». Inversement, « Terminée » met l'avancement à 100 %. Ctrl+Z annule les deux ensemble.
 - **Comptes et ressources** : créer un compte crée sa ressource (même nom), pour l'affecter aux tâches et alimenter « Mes tâches ». Une ressource existante du même nom est liée plutôt que dupliquée. Pour les comptes plus anciens, bouton **Créer** dans la colonne Ressource de l'administration.
 
+## Achats : tranches de facturation
+
+Le **montant** d'un achat est le prix total HT de l'offre. Dans la fiche de l'achat, **Tranches de facturation** permet de le découper :
+
+- modèles en un clic (30/70, 30/40/30, 40/50/10) ou tranches libres : libellé, **pourcentage** (le montant se calcule et suit les changements du total), **date de sortie**, case **Facturée** ;
+- le total des tranches ne peut pas dépasser 100 % ; la part non répartie est signalée et comptée à la date de dépense de l'achat ;
+- les graphiques (cumul, dépenses par mois) et l'export Excel placent chaque tranche à sa date de sortie ; l'export ajoute une feuille **Tranches** ; l'indicateur « déjà facturé » additionne les tranches facturées.
+
 ## Rapport de statut (slides)
 
 Onglet **Rapport** : génère en un clic les slides de statut du projet, avec aperçu immédiat.

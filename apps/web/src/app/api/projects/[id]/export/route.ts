@@ -4,6 +4,7 @@ import { projectAccess } from "@/server/permissions";
 import { loadSnapshot } from "@/server/project-store";
 import { toCsv, toMspdi, toOpml } from "@/lib/interop";
 import { PURCHASE_STATUS } from "@/lib/model";
+import { installmentLines, purchaseOutflows, unallocatedPercent } from "@/lib/purchases";
 import { formatPredecessors } from "@dasoflow/engine";
 
 /** Export : json | csv | xml (MS Project) | opml | xlsx */
@@ -115,11 +116,41 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
       for (let r = 3; r <= 7; r++) sum.getCell(`B${r}`).numFmt = money;
       sum.getRow(2).font = { bold: true };
       head(sum);
+      // Dépenses par mois : chaque tranche de facturation à sa date de sortie.
       const byMonth = new Map<string, number>();
-      for (const p of sortedPurchases) if (p.date) byMonth.set(p.date.slice(0, 7), (byMonth.get(p.date.slice(0, 7)) ?? 0) + p.amount);
+      for (const p of sortedPurchases) for (const o of purchaseOutflows(p)) if (o.date) byMonth.set(o.date.slice(0, 7), (byMonth.get(o.date.slice(0, 7)) ?? 0) + o.amount);
+
+      // Tranches de facturation
+      const withTr = sortedPurchases.filter((p) => p.installments?.length);
+      if (withTr.length) {
+        const tr = wb.addWorksheet("Tranches", { views: [{ state: "frozen", ySplit: 1 }] });
+        tr.columns = [
+          { header: "Achat", key: "name", width: 40 },
+          { header: "Fournisseur", key: "supplier", width: 24 },
+          { header: "Montant de l'offre", key: "total", width: 17 },
+          { header: "Tranche", key: "label", width: 26 },
+          { header: "%", key: "pct", width: 8 },
+          { header: "Montant", key: "amount", width: 15 },
+          { header: "Date de sortie", key: "date", width: 14 },
+          { header: "Facturée", key: "inv", width: 10 },
+        ];
+        for (const p of withTr) {
+          for (const l of installmentLines(p)) {
+            const row = tr.addRow({ name: p.name, supplier: p.supplier, total: p.amount, label: l.label, pct: l.percent / 100, date: l.date ? new Date(`${l.date}T12:00:00Z`) : null, inv: l.invoiced ? "Oui" : "Non" });
+            row.getCell("amount").value = { formula: `C${row.number}*E${row.number}`, result: l.amount };
+          }
+          const rest = unallocatedPercent(p);
+          if (rest > 0.004) tr.addRow({ name: p.name, supplier: p.supplier, total: p.amount, label: "Non réparti", pct: rest / 100, amount: Math.round(p.amount * rest) / 100, inv: "Non" }).font = { italic: true, color: { argb: "FFB45309" } };
+        }
+        tr.getColumn("total").numFmt = money;
+        tr.getColumn("amount").numFmt = money;
+        tr.getColumn("pct").numFmt = "0.##%";
+        tr.getColumn("date").numFmt = "dd/mm/yyyy";
+        head(tr);
+      }
       if (byMonth.size) {
         sum.addRow({});
-        const h = sum.addRow({ k: "Mois", v: "Dépenses" });
+        const h = sum.addRow({ k: "Mois", v: "Dépenses (par date de sortie)" });
         h.font = { bold: true };
         for (const [m, v] of [...byMonth.entries()].sort()) {
           const row = sum.addRow({ k: m, v });

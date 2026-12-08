@@ -1,0 +1,1 @@
+ALTER TABLE "purchases" ADD COLUMN "installments" jsonb DEFAULT '[]'::jsonb NOT NULL;

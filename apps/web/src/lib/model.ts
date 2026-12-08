@@ -183,12 +183,23 @@ export const PURCHASE_STATUS: { v: PurchaseStatus; label: string; color: string 
 ];
 
 /** Achat rattaché à une tâche (son « N+1 » dans le Mind Map) ou au projet (taskId nul). */
+/** Tranche de facturation d'un achat : pourcentage du montant total, date de sortie prévue. */
+export interface PurchaseInstallment {
+  id: string;
+  label: string;
+  /** Part du montant total, 0–100. */
+  percent: number;
+  /** Date de sortie (facturation / paiement) prévue, AAAA-MM-JJ. */
+  date: string | null;
+  invoiced: boolean;
+}
+
 export interface PurchaseDTO {
   id: string;
   taskId: string | null;
   order: number;
   name: string;
-  /** Montant HT, devise du projet. */
+  /** Montant HT total de l'offre, devise du projet. */
   amount: number;
   /** Date de la dépense, AAAA-MM-JJ. */
   date: string | null;
@@ -196,6 +207,8 @@ export interface PurchaseDTO {
   supplier: string;
   status: PurchaseStatus;
   notes: string;
+  /** Tranches de facturation (vide : tout le montant sort à la date de l'achat). */
+  installments: PurchaseInstallment[];
 }
 export type PurchaseFields = Omit<PurchaseDTO, "id">;
 

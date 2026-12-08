@@ -171,6 +171,7 @@ export function purchaseFromRow(p: typeof schema.purchases.$inferSelect): Purcha
     supplier: p.supplier,
     status: p.status,
     notes: p.notes,
+    installments: p.installments ?? [],
   };
 }
 
@@ -186,6 +187,7 @@ const purchaseRow = (projectId: string, p: PurchaseDTO) => ({
   supplier: p.supplier,
   status: p.status,
   notes: p.notes,
+  installments: p.installments ?? [],
 });
 
 function taskRow(projectId: string, t: TaskDTO) {

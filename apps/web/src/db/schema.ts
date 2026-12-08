@@ -276,6 +276,8 @@ export const purchases = pgTable(
     supplier: text("supplier").notNull().default(""),
     status: purchaseStatusEnum("status").notNull().default("PLANNED"),
     notes: text("notes").notNull().default(""),
+    /** Tranches de facturation : [{ id, label, percent, date, invoiced }]. */
+    installments: jsonb("installments").$type<{ id: string; label: string; percent: number; date: string | null; invoiced: boolean }[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
