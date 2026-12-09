@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import { DEFAULT_STRUCTURE, EMPTY_COMPUTED, type ChecklistItemDTO, type ProjectSnapshot, type ProjectStructure, type PurchaseDTO, type TaskDTO, type WallDate } from "@/lib/model";
 import { applyOps, type Op } from "@/lib/ops";
+import { syncProjectStartOps } from "@/lib/project-start";
 import { syncStatusOps } from "@/lib/status-sync";
 import { recompute } from "@/lib/schedule";
 
@@ -365,7 +366,7 @@ export async function commitOps(args: { projectId: string; userId: string; orgId
     await tx.execute(sql`SELECT id FROM projects WHERE id = ${args.projectId} FOR UPDATE`);
     const before = await loadSnapshot(args.projectId, tx);
     // Mêmes compléments statut ↔ avancement que le client (idempotent si le client les a déjà ajoutés).
-    const after = recompute(applyOps(before, syncStatusOps(before, args.ops)));
+    const after = recompute(applyOps(before, syncProjectStartOps(before, syncStatusOps(before, args.ops))));
     const version = before.project.version + 1;
     after.project.version = version;
     const stats = await persistDiff(tx, before, after);
@@ -374,6 +375,7 @@ export async function commitOps(args: { projectId: string; userId: string; orgId
       .set({
         version,
         nextTaskNum: after.project.nextTaskNum,
+        ...(after.project.startDate !== before.project.startDate ? { startDate: toDbWall(after.project.startDate)! } : {}),
         updatedAt: new Date(),
         scheduleMeta: { projectFinish: after.projectFinish, conflicts: after.scheduleConflicts.length },
       })

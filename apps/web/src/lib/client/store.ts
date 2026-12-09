@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
 import { applyOps, invertOps, newId, OpError, subtree, type Op } from "@/lib/ops";
+import { syncProjectStartOps } from "@/lib/project-start";
 import { syncStatusOps } from "@/lib/status-sync";
 import { recompute } from "@/lib/schedule";
 
@@ -182,7 +183,8 @@ export const useProject = create<ProjectStore>((set, get) => {
     dispatch: (rawOps, opts = {}) => {
       const s = get();
       if (!s.snap || rawOps.length === 0) return false;
-      const ops = syncStatusOps(s.snap, rawOps);
+      const ops = syncProjectStartOps(s.snap, syncStatusOps(s.snap, rawOps));
+      const moved = ops.find((o): o is Extract<Op, { op: "project.start" }> => o.op === "project.start" && !rawOps.includes(o));
       if (!s.caps.includes("track")) {
         toast.error("Lecture seule");
         return false;
@@ -205,6 +207,10 @@ export const useProject = create<ProjectStore>((set, get) => {
         selection: s.selection.filter((x) => ids.has(x)),
         focusId: s.focusId && ids.has(s.focusId) ? s.focusId : null,
       });
+      if (moved) {
+        const d = moved.startDate.slice(0, 10).split("-").reverse().join("/");
+        toast.info(`Début du projet avancé au ${d} pour pouvoir placer la tâche à cette date (Ctrl+Z pour annuler).`);
+      }
       void flush();
       return true;
     },

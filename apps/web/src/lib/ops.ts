@@ -27,6 +27,8 @@ export type Op =
   | { op: "check.create"; item: { id: string; taskId: string; text: string; done?: boolean; order?: number } }
   | { op: "check.update"; id: string; patch: Partial<Pick<ChecklistItemDTO, "text" | "done" | "order">> }
   | { op: "check.delete"; id: string }
+  /** Date de début du projet (avancée automatiquement quand une tâche est placée plus tôt). */
+  | { op: "project.start"; startDate: string }
   | { op: "purchase.create"; purchase: Pick<PurchaseDTO, "id"> & Partial<PurchaseFields> }
   | { op: "purchase.update"; id: string; patch: Partial<PurchaseFields> }
   | { op: "purchase.delete"; id: string }
@@ -238,6 +240,11 @@ function applyOne(snap: ProjectSnapshot, op: Op) {
     }
     case "check.delete": {
       snap.checklist = snap.checklist.filter((c) => c.id !== op.id);
+      return;
+    }
+    case "project.start": {
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(op.startDate)) throw new OpError("Date de début du projet invalide");
+      snap.project.startDate = op.startDate;
       return;
     }
     case "purchase.create": {
@@ -461,6 +468,9 @@ export function invertOps(before: ProjectSnapshot, ops: Op[]): Op[] {
       }
       case "check.create":
         inv.unshift({ op: "check.delete", id: op.item.id });
+        break;
+      case "project.start":
+        inv.unshift({ op: "project.start", startDate: cur.project.startDate });
         break;
       case "check.update": {
         const c = (cur.checklist ?? []).find((x) => x.id === op.id);

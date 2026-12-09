@@ -17,6 +17,7 @@ const Body = z.object({
 
 const KNOWN = new Set([
   "task.create",
+  "project.start",
   "check.create",
   "check.update",
   "check.delete",
