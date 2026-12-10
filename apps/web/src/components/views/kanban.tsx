@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertTriangle, ChevronRight, Diamond, Filter, Layers, ListChecks, MessageSquare } from "lucide-react";
+import { AlertTriangle, ChevronRight, Diamond, Filter, Layers, ListChecks, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import { isLate } from "@/lib/client/fields";
-import { useProject } from "@/lib/client/store";
+import { orderAfter, useProject } from "@/lib/client/store";
+import { newId, type Op } from "@/lib/ops";
 import { levelName, type TaskDTO } from "@/lib/model";
 import { cn, formatWall } from "@/lib/utils";
 
@@ -158,6 +159,38 @@ export function Kanban() {
       ...tops.map((p) => ({ key: p.id, label: `${p.wbs} ${p.name}`, color: "#3434E8", tasks: leaves.filter((t) => topAncestor.get(t.id)?.id === p.id) })),
     ].filter((c) => c.key === "" ? c.tasks.length > 0 : true);
   }, [groupBy, leaves, snap, topAncestor, byId]);
+
+  // ── Création de tâches depuis une colonne ──────────────────────────────
+  const [adding, setAdding] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [lastParent, setLastParent] = useState<string>("");
+  /** Niveau où se créent les cartes : celui des tâches, ou le niveau affiché s'il est choisi explicitement. */
+  const createLevel = typeof level === "number" ? level : structure.taskLevel;
+  /** Éléments sous lesquels une nouvelle carte peut être créée (niveau juste au-dessus), dans l'ordre du WBS. */
+  const parentChoices = (colKey: string): TaskDTO[] => {
+    if (createLevel <= 1) return [];
+    let list = snap.tasks.filter((t) => t.outlineLevel === createLevel - 1);
+    if (groupBy === "package" && colKey) list = list.filter((t) => t.id === colKey || topAncestor.get(t.id)?.id === colKey);
+    return list.sort((a, b) => a.wbs.localeCompare(b.wbs, undefined, { numeric: true }));
+  };
+  const parentFor = (colKey: string): string | null => {
+    if (groupBy === "parent") return colKey || null;
+    const choices = parentChoices(colKey);
+    if (!choices.length) return groupBy === "package" && colKey ? colKey : null;
+    return choices.find((c) => c.id === lastParent)?.id ?? choices[0]!.id;
+  };
+  const createIn = (colKey: string) => {
+    const name = newName.trim();
+    if (!name) return;
+    const parentId = parentFor(colKey);
+    const id = newId();
+    const fields: Partial<TaskDTO> = { name, durationMin: 480 };
+    if (groupBy === "status") fields.statusId = colKey || null;
+    if (groupBy === "priority") fields.priority = colKey === "high" ? 800 : colKey === "normal" ? 500 : 200;
+    const ops: Op[] = [{ op: "task.create", task: { id, parentId, order: orderAfter(snap, parentId, null), ...fields } }];
+    if (groupBy === "assignee" && colKey) ops.push({ op: "assign.set", taskId: id, resourceId: colKey, units: 1 });
+    if (dispatch(ops, { label: "Nouvelle tâche" })) setNewName("");
+  };
 
   const drop = (colKey: string) => {
     const t = snap.tasks.find((x) => x.id === dragId);
@@ -345,6 +378,70 @@ export function Kanban() {
                     </div>
                   );
                 })}
+                {canPlan &&
+                  (adding === c.key ? (
+                    <form
+                      className="panel p-2 space-y-1.5"
+                      data-testid="kanban-new-task"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        createIn(c.key);
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        className="input h-8 w-full"
+                        placeholder="Nom de la tâche"
+                        aria-label="Nom de la nouvelle tâche"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setAdding(null);
+                            setNewName("");
+                          }
+                        }}
+                      />
+                      {groupBy !== "parent" && parentChoices(c.key).length > 1 && (
+                        <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                          Sous
+                          <select className="input h-7 flex-1 min-w-0 text-fg" aria-label="Élément parent" value={parentFor(c.key) ?? ""} onChange={(e) => setLastParent(e.target.value)}>
+                            {parentChoices(c.key).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.wbs} {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button type="submit" className="btn-primary h-7 px-2.5 text-[12px]" disabled={!newName.trim()}>
+                          Ajouter
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost h-7"
+                          onClick={() => {
+                            setAdding(null);
+                            setNewName("");
+                          }}
+                        >
+                          Fermer
+                        </button>
+                        <span className="ml-auto text-[10.5px] text-muted">Entrée pour enchaîner</span>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      className="w-full h-8 flex items-center gap-1.5 px-2 rounded-[var(--radius)] text-[12px] text-muted hover:text-fg hover:bg-surface"
+                      onClick={() => {
+                        setAdding(c.key);
+                        setNewName("");
+                      }}
+                    >
+                      <Plus className="size-3.5" /> Ajouter une tâche
+                    </button>
+                  ))}
               </div>
             </div>
           ))}
