@@ -453,6 +453,8 @@ export const openPoints = pgTable(
     /** Personne qui a soulevé le point (texte libre : peut être un interlocuteur client). */
     raisedBy: text("raised_by").notNull().default(""),
     ownerId: uuid("owner_id").references(() => resources.id, { onDelete: "set null" }),
+    /** Responsable en texte libre (personne hors ressources du projet : client, fournisseur…). */
+    ownerName: text("owner_name").notNull().default(""),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
     /** HIGH | MEDIUM | LOW */
     priority: text("priority").notNull().default("MEDIUM"),

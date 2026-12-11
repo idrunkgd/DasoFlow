@@ -26,6 +26,9 @@ type Sort = "due" | "priority" | "ref" | "updated";
 const PRIO_RANK: Record<OpPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 const today = () => new Date().toISOString().slice(0, 10);
 const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+/** Nom affiché du responsable : ressource liée, sinon texte libre. */
+const ownerLabel = (p: Pick<OpenPointDTO, "ownerId" | "ownerName">, resById: Map<string, { name: string }>) =>
+  (p.ownerId ? resById.get(p.ownerId)?.name : undefined) ?? p.ownerName ?? "";
 const fmt = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 
 /**
@@ -88,12 +91,19 @@ export function OpenPoints() {
   const taskById = useMemo(() => new Map(snap.tasks.map((t) => [t.id, t])), [snap.tasks]);
   const tasksSorted = useMemo(() => [...snap.tasks].sort((a, b) => a.wbs.localeCompare(b.wbs, undefined, { numeric: true })), [snap.tasks]);
 
+  /** Responsables libres déjà utilisés (filtre et suggestions). */
+  const freeOwners = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of points) if (!p.ownerId && p.ownerName) m.set(p.ownerName.toLowerCase(), p.ownerName);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [points]);
+
   const stats = useMemo(() => {
     const active = points.filter(isActive);
     return {
       active: active.length,
       late: active.filter((p) => isOverdue(p)).length,
-      unassigned: active.filter((p) => !p.ownerId).length,
+      unassigned: active.filter((p) => !p.ownerId && !p.ownerName).length,
       high: active.filter((p) => p.priority === "HIGH").length,
       byType: Object.fromEntries((Object.keys(OP_TYPES) as OpType[]).map((k) => [k, points.filter((p) => p.type === k && (status === "all" || (status === "active") === isActive(p))).length])) as Record<OpType, number>,
     };
@@ -105,9 +115,14 @@ export function OpenPoints() {
       (p) =>
         (!type || p.type === type) &&
         (status === "all" || (status === "active" ? isActive(p) : !isActive(p))) &&
-        (!owner || (owner === "none" ? !p.ownerId : p.ownerId === owner)) &&
+        (!owner ||
+          (owner === "none"
+            ? !p.ownerId && !p.ownerName
+            : owner.startsWith("name:")
+              ? !p.ownerId && p.ownerName.toLowerCase() === owner.slice(5)
+              : p.ownerId === owner)) &&
         (!onlyLate || isOverdue(p)) &&
-        (!s || `${opRef(p.num)} ${p.title} ${p.description} ${p.response} ${p.raisedBy}`.toLowerCase().includes(s)),
+        (!s || `${opRef(p.num)} ${p.title} ${p.description} ${p.response} ${p.raisedBy} ${p.ownerName}`.toLowerCase().includes(s)),
     );
     const due = (p: OpenPointDTO) => p.dueDate ?? "9999";
     return list.sort((a, b) => {
@@ -135,6 +150,7 @@ export function OpenPoints() {
           description: body.description ?? "",
           raisedBy: body.raisedBy ?? "",
           ownerId: body.ownerId || null,
+          ownerName: body.ownerId ? "" : (body.ownerName ?? "").trim(),
           taskId: body.taskId || null,
           priority: body.priority ?? "MEDIUM",
           status: body.status ?? "OPEN",
@@ -222,6 +238,11 @@ export function OpenPoints() {
                 {r.name}
               </option>
             ))}
+            {freeOwners.map(([k, name]) => (
+              <option key={k} value={`name:${k}`}>
+                {name}
+              </option>
+            ))}
           </select>
           <div className="relative">
             <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
@@ -288,6 +309,18 @@ export function OpenPoints() {
                             {res.initials}
                           </span>
                           {res.name}
+                        </span>
+                      ) : p.ownerName ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-5 rounded-full grid place-items-center text-[8.5px] font-semibold bg-surface-3 text-fg-2">
+                            {p.ownerName
+                              .split(/\s+/)
+                              .map((w) => w[0])
+                              .join("")
+                              .slice(0, 2)
+                              .toUpperCase()}
+                          </span>
+                          {p.ownerName}
                         </span>
                       ) : (
                         <span className="text-muted">—</span>
@@ -388,14 +421,26 @@ export function OpenPoints() {
               </label>
               <label>
                 <span className="label">Responsable</span>
-                <select className="input" aria-label="Responsable du point" value={edit.ownerId ?? ""} onChange={(e) => setEdit({ ...edit, ownerId: e.target.value || null })}>
-                  <option value="">—</option>
+                <input
+                  className="input"
+                  aria-label="Responsable du point"
+                  list="op-owners"
+                  placeholder="Nom libre ou ressource"
+                  value={ownerLabel(edit as OpenPointDTO, resById)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const res = resources.find((r) => r.name.toLowerCase() === v.trim().toLowerCase());
+                    setEdit({ ...edit, ownerId: res?.id ?? null, ownerName: res ? "" : v });
+                  }}
+                />
+                <datalist id="op-owners">
                   {resources.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
+                    <option key={r.id} value={r.name} />
                   ))}
-                </select>
+                  {freeOwners.map(([k, name]) => (
+                    <option key={k} value={name} />
+                  ))}
+                </datalist>
               </label>
               <label>
                 <span className="label">Échéance</span>

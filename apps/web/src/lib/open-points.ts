@@ -32,6 +32,8 @@ export interface OpenPointDTO {
   description: string;
   raisedBy: string;
   ownerId: string | null;
+  /** Responsable en texte libre, utilisé quand ownerId est vide. */
+  ownerName: string;
   taskId: string | null;
   priority: OpPriority;
   status: OpStatus;

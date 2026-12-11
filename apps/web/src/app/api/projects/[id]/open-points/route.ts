@@ -25,6 +25,7 @@ async function list(projectId: string): Promise<OpenPointDTO[]> {
     description: p.description,
     raisedBy: p.raisedBy,
     ownerId: p.ownerId,
+    ownerName: p.ownerName,
     taskId: p.taskId,
     priority: p.priority as OpenPointDTO["priority"],
     status: p.status as OpenPointDTO["status"],
@@ -77,7 +78,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
       title: p.title,
       description: p.description,
       raisedBy: p.raisedBy,
-      owner: p.ownerId ? resources.get(p.ownerId) ?? "" : "",
+      owner: p.ownerId ? resources.get(p.ownerId) ?? p.ownerName : p.ownerName,
       priority: OP_PRIORITY[p.priority]?.label ?? p.priority,
       status: OP_STATUS[p.status]?.label ?? p.status,
       created: d(p.createdAt),
@@ -105,6 +106,7 @@ const Body = z.object({
   description: z.string().max(10000).default(""),
   raisedBy: z.string().trim().max(120).default(""),
   ownerId: z.string().uuid().nullable().default(null),
+  ownerName: z.string().trim().max(120).default(""),
   taskId: z.string().uuid().nullable().default(null),
   priority: z.enum(Object.keys(OP_PRIORITY) as [keyof typeof OP_PRIORITY]).default("MEDIUM"),
   status: z.enum(Object.keys(OP_STATUS) as [keyof typeof OP_STATUS]).default("OPEN"),
@@ -119,6 +121,16 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const user = await requireUser();
   requireCap(await projectAccess(user, id), "track");
   const { id: pointId, ...body } = Body.parse(await req.json());
+  // Responsable libre : s'il correspond au nom d'une ressource de l'organisation, on la relie (notification).
+  if (!body.ownerId && body.ownerName) {
+    const [r] = await db
+      .select({ id: schema.resources.id })
+      .from(schema.resources)
+      .innerJoin(schema.projects, eq(schema.projects.orgId, schema.resources.orgId))
+      .where(and(eq(schema.projects.id, id), sql`lower(${schema.resources.name}) = lower(${body.ownerName})`));
+    if (r) body.ownerId = r.id;
+  }
+  if (body.ownerId) body.ownerName = "";
   if (body.taskId) {
     const [t] = await db.select({ id: schema.tasks.id }).from(schema.tasks).where(and(eq(schema.tasks.id, body.taskId), eq(schema.tasks.projectId, id)));
     if (!t) body.taskId = null;

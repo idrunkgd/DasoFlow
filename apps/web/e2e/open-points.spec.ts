@@ -28,10 +28,16 @@ test("Points ouverts : onglet, création, clôture avec réponse, filtres et exp
   await sheet.getByRole("button", { name: "Action", exact: true }).click();
   await sheet.getByLabel("Sujet").fill("Envoyer les plans révisés");
   await sheet.getByLabel("Échéance").fill("2020-01-15");
+  await sheet.getByLabel("Responsable du point").fill("Fournisseur ABC – M. Dupont");
   await sheet.getByRole("button", { name: "Enregistrer" }).click();
   const late = page.locator('[data-point-row="PO-002"]');
   await expect(late).toContainText("Action");
   await expect(late).toContainText("j de retard");
+  await expect(late).toContainText("Fournisseur ABC – M. Dupont");
+  // Filtre sur un responsable libre
+  await page.getByLabel("Responsable", { exact: true }).selectOption({ label: "Fournisseur ABC – M. Dupont" });
+  await expect(page.locator("[data-point-row]")).toHaveCount(1);
+  await page.getByLabel("Responsable", { exact: true }).selectOption("");
   await expect(page.getByRole("button", { name: /En retard/ }).first()).toContainText("1");
 
   // Clôture : la réponse est demandée

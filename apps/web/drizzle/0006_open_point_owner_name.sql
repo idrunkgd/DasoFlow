@@ -1,0 +1,1 @@
+ALTER TABLE "open_points" ADD COLUMN "owner_name" text DEFAULT '' NOT NULL;
