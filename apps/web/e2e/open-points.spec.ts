@@ -20,8 +20,15 @@ test("Points ouverts : onglet, création, clôture avec réponse, filtres et exp
   await sheet.getByLabel("Sujet").fill("Le client valide-t-il le protocole d'essais ?");
   await sheet.getByLabel("Soulevé par").fill("UCB – J. Martin");
   await sheet.getByLabel("Priorité").selectOption("HIGH");
+  await sheet.getByLabel("Description").fill("Le protocole B ajoute un essai de vieillissement.");
   await sheet.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByText("PO-001 créé")).toBeVisible();
+  // La description n'est pas affichée dans la liste, seulement au survol du sujet
+  const row1 = page.locator('[data-point-row="PO-001"]');
+  await expect(row1).not.toContainText("vieillissement");
+  await row1.locator("[data-has-description]").hover();
+  await expect(page.getByRole("tooltip")).toContainText("essai de vieillissement");
+  await page.mouse.move(0, 0);
 
   // Action en retard
   await page.getByRole("button", { name: "Nouveau point" }).click();
