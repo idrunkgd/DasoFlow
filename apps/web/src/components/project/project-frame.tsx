@@ -2,10 +2,8 @@
 
 import {
   AlertTriangle,
-  CalendarRange,
   Check,
   CloudOff,
-  FileText,
   GitBranch,
   Kanban,
   LayoutDashboard,
@@ -21,6 +19,7 @@ import {
   ShoppingCart,
   Undo2,
   Users,
+  MessageCircleQuestion,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -40,11 +39,13 @@ const TABS: { seg: string; key: MessageKey; icon: typeof List; expert?: boolean 
   { seg: "gantt", key: "view.gantt", icon: GitBranch },
   { seg: "list", key: "view.list", icon: List, expert: true },
   { seg: "kanban", key: "view.kanban", icon: Kanban },
+  { seg: "points", key: "view.points", icon: MessageCircleQuestion },
   { seg: "purchases", key: "view.purchases", icon: ShoppingCart },
-  { seg: "calendar", key: "view.calendar", icon: CalendarRange, expert: true },
+  // Masqués pour l'instant (pages toujours accessibles par leur adresse) : calendrier et documents.
+  // { seg: "calendar", key: "view.calendar", icon: CalendarRange, expert: true },
   { seg: "resources", key: "view.resources", icon: Users, expert: true },
   { seg: "risks", key: "view.risks", icon: ShieldAlert, expert: true },
-  { seg: "documents", key: "view.documents", icon: FileText, expert: true },
+  // { seg: "documents", key: "view.documents", icon: FileText, expert: true },
   { seg: "settings", key: "view.settings", icon: Settings },
 ];
 

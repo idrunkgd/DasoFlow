@@ -36,6 +36,13 @@
       "when": 1796749350134,
       "tag": "0004_purchase_cancelled",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796977068705,
+      "tag": "0005_open_points",
+      "breakpoints": true
     }
   ]
 }

@@ -436,6 +436,39 @@ export const risks = pgTable("risks", {
   createdAt: createdAt(),
 });
 
+/**
+ * Registre des points ouverts (RIDA) : questions, actions, décisions, informations et risques suivis en réunion.
+ * Numérotation par projet (PO-001…), responsable = ressource du projet, lien facultatif vers une tâche.
+ */
+export const openPoints = pgTable(
+  "open_points",
+  {
+    id: id(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    num: integer("num").notNull(),
+    /** QUESTION | ACTION | DECISION | INFORMATION | RISK */
+    type: text("type").notNull().default("QUESTION"),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** Personne qui a soulevé le point (texte libre : peut être un interlocuteur client). */
+    raisedBy: text("raised_by").notNull().default(""),
+    ownerId: uuid("owner_id").references(() => resources.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    /** HIGH | MEDIUM | LOW */
+    priority: text("priority").notNull().default("MEDIUM"),
+    /** OPEN | IN_PROGRESS | CLOSED | CANCELLED */
+    status: text("status").notNull().default("OPEN"),
+    dueDate: text("due_date"),
+    /** Réponse, décision prise ou suite donnée. */
+    response: text("response").notNull().default(""),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("open_points_project_num").on(t.projectId, t.num)],
+);
+
 export const riskTasks = pgTable(
   "risk_tasks",
   {

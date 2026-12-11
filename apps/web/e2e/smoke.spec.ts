@@ -15,10 +15,10 @@ test("connexion, projet de démonstration et vues principales", async ({ page })
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "e2e/screens/mindmap.png" });
-  for (const v of ["Kanban", "Calendrier", "Risques"]) {
+  for (const v of ["Kanban", "Points ouverts", "Risques"]) {
     await page.getByRole("link", { name: v, exact: true }).click();
     await page.waitForTimeout(600);
-    await page.screenshot({ path: `e2e/screens/${v.toLowerCase()}.png` });
+    await page.screenshot({ path: `e2e/screens/${v.toLowerCase().replace(" ", "-")}.png` });
   }
 });
 
