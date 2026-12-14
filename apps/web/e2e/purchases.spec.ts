@@ -61,6 +61,15 @@ test("achats depuis le Mind Map (Alt+A), tableau, budget et export", async ({ pa
   await expect(page.locator('section[aria-label="Budget des achats"]')).toContainText("6 600 €");
   await expect(page.getByText("Cumul des achats")).toBeVisible();
   await expect(page.getByText("Dépenses par mois")).toBeVisible();
+  // Répartition par lot en haut, à côté des deux graphiques ; le tableau seul en dessous, sur toute la largeur
+  await page.setViewportSize({ width: 1470, height: 900 });
+  const lotBox = (await page.locator('section[aria-labelledby="lot-title"]').boundingBox())!;
+  const monthBox = (await page.locator('section[aria-labelledby="month-title"]').boundingBox())!;
+  const tableBox = (await table.boundingBox())!;
+  expect(Math.abs(lotBox.y - monthBox.y)).toBeLessThan(2);
+  expect(lotBox.x).toBeGreaterThan(monthBox.x);
+  expect(tableBox.y).toBeGreaterThan(lotBox.y + lotBox.height);
+  expect(tableBox.width).toBeGreaterThan(lotBox.x + lotBox.width - tableBox.x - 2);
   await page.waitForTimeout(300);
   await page.screenshot({ path: "e2e/screens/purchases-view.png", fullPage: true });
 

@@ -116,7 +116,7 @@ export function Purchases() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin bg-bg">
-      <div className="p-4 space-y-4 max-w-[1400px]">
+      <div className="p-4 space-y-4 max-w-[1800px]">
         <div className="flex items-center gap-2 flex-wrap">
           <h1 className="font-semibold text-[15px] flex items-center gap-2">
             <ShoppingCart className="size-4 text-brand" /> Achats et budget
@@ -142,7 +142,7 @@ export function Purchases() {
         <Kpis summary={summary} money={money} canManage={canManage} snap={snap} />
 
         {summary.months.length > 0 ? (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)] [&>*]:min-w-0 gap-4">
             <section className="panel p-3" aria-labelledby="cum-title">
               <h2 id="cum-title" className="font-semibold text-[13px]">
                 Cumul des achats {summary.budget !== null && <span className="font-normal text-muted">par rapport au budget</span>}
@@ -154,6 +154,57 @@ export function Purchases() {
               <h2 id="month-title" className="font-semibold text-[13px]">Dépenses par mois</h2>
               <p className="text-[11.5px] text-muted mb-2">Engagé (commandé, reçu, facturé) et encore prévu. Cliquez sur un mois pour filtrer la liste.</p>
               <MonthlyChart summary={summary} money={money} selected={monthFilter} onSelect={(m) => pickMonth(m === monthFilter ? null : m)} />
+            </section>
+            <section className="panel p-3" aria-labelledby="lot-title">
+              <h2 id="lot-title" className="font-semibold text-[13px]">Répartition par lot</h2>
+              <p className="text-[11.5px] text-muted mb-2">Montant par lot. Cliquez sur un lot pour filtrer la liste.</p>
+              <ul className="space-y-2.5 max-h-[260px] overflow-y-auto scroll-thin pr-1">
+                {byLot.map((l) => {
+                  const max = byLot[0]?.amount || 1;
+                  return (
+                    <li key={l.id}>
+                      <button className="w-full text-left group" onClick={() => setLotFilter((f) => (f === l.id ? "" : l.id))} title="Filtrer le tableau sur ce lot">
+                        <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                          <span className={cn("truncate", lotFilter === l.id && "font-semibold text-brand")}>{l.label}</span>
+                          <span className="tabular font-medium whitespace-nowrap">{money(l.amount)}</span>
+                        </div>
+                        <div className="mt-1 h-2 rounded-full bg-[var(--viz-grid)] overflow-hidden">
+                          <div className="h-full rounded-full bg-[var(--viz-committed)] group-hover:opacity-80" style={{ width: `${Math.max(1.5, (l.amount / max) * 100)}%` }} />
+                        </div>
+                        <div className="text-[10.5px] text-muted mt-0.5">{summary.total ? Math.round((l.amount / summary.total) * 100) : 0} % du total</div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {summary.undated > 0 && <p className="mt-3 text-[11.5px] text-muted">Dont {money(summary.undated)} sans date (absents des graphiques).</p>}
+            </section>
+          </div>
+        ) : snap.purchases.length > 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)] [&>*]:min-w-0 gap-4">
+            <section className="panel p-3" aria-labelledby="lot-title">
+              <h2 id="lot-title" className="font-semibold text-[13px]">Répartition par lot</h2>
+              <p className="text-[11.5px] text-muted mb-2">Montant par lot. Cliquez sur un lot pour filtrer la liste.</p>
+              <ul className="space-y-2.5 max-h-[260px] overflow-y-auto scroll-thin pr-1">
+                {byLot.map((l) => {
+                  const max = byLot[0]?.amount || 1;
+                  return (
+                    <li key={l.id}>
+                      <button className="w-full text-left group" onClick={() => setLotFilter((f) => (f === l.id ? "" : l.id))} title="Filtrer le tableau sur ce lot">
+                        <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                          <span className={cn("truncate", lotFilter === l.id && "font-semibold text-brand")}>{l.label}</span>
+                          <span className="tabular font-medium whitespace-nowrap">{money(l.amount)}</span>
+                        </div>
+                        <div className="mt-1 h-2 rounded-full bg-[var(--viz-grid)] overflow-hidden">
+                          <div className="h-full rounded-full bg-[var(--viz-committed)] group-hover:opacity-80" style={{ width: `${Math.max(1.5, (l.amount / max) * 100)}%` }} />
+                        </div>
+                        <div className="text-[10.5px] text-muted mt-0.5">{summary.total ? Math.round((l.amount / summary.total) * 100) : 0} % du total</div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {summary.undated > 0 && <p className="mt-3 text-[11.5px] text-muted">Dont {money(summary.undated)} sans date (absents des graphiques).</p>}
             </section>
           </div>
         ) : (
@@ -169,7 +220,7 @@ export function Purchases() {
         )}
 
         {snap.purchases.length > 0 && (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4 items-start">
+          <div>
             <section ref={tableRef} className="panel overflow-hidden scroll-mt-3" aria-label="Tableau des achats">
               <div className="flex items-center gap-2 p-2 border-b border-line flex-wrap">
                 <div className="relative">
@@ -338,29 +389,6 @@ export function Purchases() {
               {rows.length === 0 && <p className="p-4 text-center text-muted text-[12.5px]">Aucun achat ne correspond aux filtres.</p>}
             </section>
 
-            <section className="panel p-3" aria-labelledby="lot-title">
-              <h2 id="lot-title" className="font-semibold text-[13px] mb-2">Répartition par lot</h2>
-              <ul className="space-y-2.5">
-                {byLot.map((l) => {
-                  const max = byLot[0]?.amount || 1;
-                  return (
-                    <li key={l.id}>
-                      <button className="w-full text-left group" onClick={() => setLotFilter((f) => (f === l.id ? "" : l.id))} title="Filtrer le tableau sur ce lot">
-                        <div className="flex items-baseline justify-between gap-2 text-[12px]">
-                          <span className={cn("truncate", lotFilter === l.id && "font-semibold text-brand")}>{l.label}</span>
-                          <span className="tabular font-medium whitespace-nowrap">{money(l.amount)}</span>
-                        </div>
-                        <div className="mt-1 h-2 rounded-full bg-[var(--viz-grid)] overflow-hidden">
-                          <div className="h-full rounded-full bg-[var(--viz-committed)] group-hover:opacity-80" style={{ width: `${Math.max(1.5, (l.amount / max) * 100)}%` }} />
-                        </div>
-                        <div className="text-[10.5px] text-muted mt-0.5">{summary.total ? Math.round((l.amount / summary.total) * 100) : 0} % du total</div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {summary.undated > 0 && <p className="mt-3 text-[11.5px] text-muted">Dont {money(summary.undated)} sans date (absents des graphiques).</p>}
-            </section>
           </div>
         )}
       </div>
