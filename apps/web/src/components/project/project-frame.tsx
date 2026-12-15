@@ -213,7 +213,7 @@ export function ProjectFrame({ projectId, children }: { projectId: string; child
           )}
           {(seg === "gantt" || seg === "mindmap") && (
             <button
-              className="no-print btn-outline absolute right-3 bottom-3 z-20 shadow-sm"
+              className={cn("no-print btn-outline absolute right-3 z-20 shadow-sm", seg === "gantt" ? "bottom-12" : "bottom-3")}
               onClick={toggleFullscreen}
               title={fullscreen ? "Quitter le plein écran" : "Plein écran"}
             >

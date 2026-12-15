@@ -2,6 +2,16 @@ export type Zoom = "day" | "week" | "month" | "quarter" | "year";
 
 export const PX_PER_DAY: Record<Zoom, number> = { day: 38, week: 15, month: 4.4, quarter: 1.6, year: 0.6 };
 export const ZOOMS: Zoom[] = ["day", "week", "month", "quarter", "year"];
+/** Zoom continu : bornes en pixels par jour. */
+export const MIN_PX = 0.3;
+export const MAX_PX = 60;
+export const clampPx = (px: number) => Math.min(MAX_PX, Math.max(MIN_PX, px));
+
+/** Graduation adaptée à un zoom continu (pixels par jour). */
+export function levelForPx(px: number): Zoom {
+  return px >= 24 ? "day" : px >= 6.5 ? "week" : px >= 2.4 ? "month" : px >= 0.95 ? "quarter" : "year";
+}
+
 export const ZOOM_LABEL: Record<Zoom, string> = { day: "Jour", week: "Semaine", month: "Mois", quarter: "Trimestre", year: "Année" };
 
 const MONTHS_FR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -27,8 +37,8 @@ export function isoWeek(d: Date): number {
   return Math.ceil(((t.getTime() - y0.getTime()) / 86_400_000 + 1) / 7);
 }
 
-export function buildTicks(zoom: Zoom, fromDay: number, toDay: number, locale: "fr" | "en") {
-  const px = PX_PER_DAY[zoom];
+export function buildTicks(zoom: Zoom, fromDay: number, toDay: number, locale: "fr" | "en", pxPerDay?: number) {
+  const px = pxPerDay ?? PX_PER_DAY[zoom];
   const M = locale === "fr" ? MONTHS_FR : MONTHS_EN;
   const W = locale === "fr" ? WD_FR : WD_EN;
   const x = (d: number) => (d - fromDay) * px;

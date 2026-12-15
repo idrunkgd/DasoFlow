@@ -21,7 +21,7 @@ import {
   Trash2,
   Unlink,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { exportGanttPdf, type PdfFormat } from "./gantt-pdf";
 import { toast } from "sonner";
@@ -34,7 +34,8 @@ import { toCalendarDefs } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { COLUMN_BY_KEY, COLUMNS, DEFAULT_VISIBLE, type ColumnDef } from "./columns";
 import { GHOST, Grid, HEADER_H, ROW_H, setGanttDensity, type ActiveCell } from "./grid";
-import { PX_PER_DAY, ZOOM_LABEL, ZOOMS, type Zoom } from "./scale";
+import { clampPx, levelForPx, PX_PER_DAY, ZOOM_LABEL, ZOOMS, type Zoom } from "./scale";
+import { GanttNavigator, ZOOM_SPANS } from "./navigator";
 import { Timeline, type TimelineOptions } from "./timeline";
 import { HoverTipLayer } from "./hover-tip";
 
@@ -107,7 +108,11 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   const selection = useMemo(() => new Set(selectionArr), [selectionArr]);
 
   const [cols, setCols] = useState<ColumnPrefs>({ order: COLUMNS.map((c) => c.key), visible: DEFAULT_VISIBLE, widths: {} });
-  const [zoom, setZoom] = useState<Zoom>("week");
+  /** Zoom continu (pixels par jour) ; la graduation (jour, semaine…) en découle. */
+  const [px, setPx] = useState<number>(PX_PER_DAY.week);
+  const zoom: Zoom = levelForPx(px);
+  /** Nombre de jours visibles (mis à jour par le navigateur), pour surligner le bouton actif. */
+  const [visibleDays, setVisibleDays] = useState(0);
   const [opts, setOpts] = useState<TimelineOptions>({ critical: true, slack: false, links: true, baseline: false });
   /** Filtres saisis dans l'en-tête des colonnes ID et Nom. */
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
@@ -126,8 +131,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     // Nouvelles colonnes ajoutées après l'enregistrement des préférences.
     for (const c of COLUMNS) if (!p.order.includes(c.key)) p.order.push(c.key);
     setCols(p);
-    const v = loadPrefs(`df_gantt_view_${pid}`, { zoom: "week" as Zoom, split: 620, collapsed: [] as string[], opts: { critical: true, slack: false, links: true, baseline: false } });
-    setZoom(v.zoom);
+    const v = loadPrefs(`df_gantt_view_${pid}`, { zoom: "week" as Zoom, px: 0, split: 620, collapsed: [] as string[], opts: { critical: true, slack: false, links: true, baseline: false } });
+    setPx(clampPx(v.px || PX_PER_DAY[v.zoom] || PX_PER_DAY.week));
     setSplit(v.split);
     setCollapsed(new Set(v.collapsed));
     setOpts(v.opts);
@@ -137,8 +142,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     if (prefsLoaded.current) savePrefs(PREFS_KEY, cols);
   }, [cols]);
   useEffect(() => {
-    if (prefsLoaded.current) savePrefs(`df_gantt_view_${pid}`, { zoom, split, collapsed: [...collapsed], opts });
-  }, [pid, zoom, split, collapsed, opts]);
+    if (prefsLoaded.current) savePrefs(`df_gantt_view_${pid}`, { zoom, px, split, collapsed: [...collapsed], opts });
+  }, [pid, zoom, px, split, collapsed, opts]);
 
   const calendar = useMemo(() => buildCalendars(toCalendarDefs(snap)).get(snap.project.calendarId)!, [snap.calendars, snap.project.calendarId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -245,17 +250,91 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       if (t.lateFinish) hi = Math.max(hi, parseLocal(t.lateFinish));
     }
     const today = Math.floor(Date.now() / 86_400_000);
-    const pad = zoom === "day" ? 14 : zoom === "week" ? 28 : zoom === "month" ? 90 : 365;
-    return { fromDay: Math.min(Math.floor(lo / 1440), today) - pad, toDay: Math.max(Math.ceil(hi / 1440), today) + pad * 2 };
-  }, [snap.tasks, snap.project.startDate, zoom]);
+    // Marge fixe (indépendante du zoom) pour que zoomer ne déplace pas l'origine de la frise.
+    return { fromDay: Math.min(Math.floor(lo / 1440), today) - 120, toDay: Math.max(Math.ceil(hi / 1440), today) + 240 };
+  }, [snap.tasks, snap.project.startDate]);
 
   const scrollToDay = useCallback(
     (day: number) => {
       const el = rightRef.current;
-      if (el) el.scrollLeft = Math.max(0, (day - fromDay) * PX_PER_DAY[zoom] - 80);
+      if (el) el.scrollLeft = Math.max(0, (day - fromDay) * px - 80);
     },
-    [fromDay, zoom],
+    [fromDay, px],
   );
+
+  // ---- Zoom continu ---------------------------------------------------------------
+  /** Jour à garder sous une position (x dans la zone visible) après un changement de zoom. */
+  const pendingView = useRef<{ day: number; x: number } | null>(null);
+  const pxRef = useRef(px);
+  pxRef.current = px;
+  /** Change le zoom en gardant le jour situé à `anchorX` (px dans la zone visible) au même endroit. */
+  const zoomTo = useCallback(
+    (nextPx: number, anchorX?: number, anchorDay?: number) => {
+      const el = rightRef.current;
+      const cur = pxRef.current;
+      const n = clampPx(nextPx);
+      if (!el) return setPx(n);
+      const x = anchorX ?? el.clientWidth / 2;
+      const day = anchorDay ?? fromDay + (el.scrollLeft + x) / cur;
+      pendingView.current = { day, x };
+      if (Math.abs(n - cur) < 1e-6) {
+        el.scrollLeft = Math.max(0, (day - fromDay) * n - x);
+        pendingView.current = null;
+        return;
+      }
+      setPx(n);
+    },
+    [fromDay],
+  );
+  useLayoutEffect(() => {
+    const v = pendingView.current;
+    const el = rightRef.current;
+    if (!v || !el) return;
+    pendingView.current = null;
+    el.scrollLeft = Math.max(0, (v.day - fromDay) * px - v.x);
+  }, [px, fromDay]);
+  /** Affiche `days` jours dans la largeur visible, à partir de `startDay` (par défaut : début actuel). */
+  const showSpan = useCallback(
+    (days: number, startDay?: number) => {
+      const el = rightRef.current;
+      if (!el) return;
+      const sd = startDay ?? fromDay + el.scrollLeft / pxRef.current;
+      zoomTo((el.clientWidth - 16) / days, 0, sd);
+    },
+    [fromDay, zoomTo],
+  );
+  // Ctrl/⌘ + molette (et pincement du pavé tactile) : zoom autour du pointeur.
+  useEffect(() => {
+    const el = rightRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const f = Math.min(2, Math.max(0.5, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0035))));
+      zoomTo(pxRef.current * f, e.clientX - r.left);
+    };
+    // Safari (macOS) : le pincement arrive en événements « gesture ».
+    let g0 = 0;
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      g0 = pxRef.current;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const ge = e as Event & { scale: number; clientX: number };
+      const r = el.getBoundingClientRect();
+      zoomTo(g0 * ge.scale, ge.clientX - r.left);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("gesturestart", onGestureStart);
+    el.addEventListener("gesturechange", onGestureChange);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGestureStart);
+      el.removeEventListener("gesturechange", onGestureChange);
+    };
+  }, [zoomTo, withTimeline]);
   const firstScroll = useRef(false);
   useEffect(() => {
     if (firstScroll.current || !rightRef.current) return;
@@ -264,19 +343,11 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   }, [scrollToDay, snap.project.startDate]);
 
   const fitProject = () => {
-    const el = rightRef.current;
-    if (!el) return;
-    const starts = snap.tasks.map((t) => t.start).filter(Boolean).map((s) => parseLocal(s!));
-    const ends = snap.tasks.map((t) => t.finish).filter(Boolean).map((s) => parseLocal(s!));
+    const starts = snap.tasks.map((t) => t.start).filter(Boolean).map((v) => parseLocal(v!));
+    const ends = snap.tasks.map((t) => t.finish).filter(Boolean).map((v) => parseLocal(v!));
     if (!starts.length) return;
-    const span = (Math.max(...ends) - Math.min(...starts)) / 1440 + 4;
-    const z = ZOOMS.find((zz) => span * PX_PER_DAY[zz] <= el.clientWidth - 60) ?? "year";
-    setZoom(z);
-    requestAnimationFrame(() => {
-      const fd = Math.min(Math.floor(Math.min(...starts) / 1440), Math.floor(Date.now() / 86_400_000));
-      const pad = z === "day" ? 14 : z === "week" ? 28 : z === "month" ? 90 : 365;
-      el.scrollLeft = Math.max(0, (Math.floor(Math.min(...starts) / 1440) - (fd - pad)) * PX_PER_DAY[z] - 30);
-    });
+    const first = Math.floor(Math.min(...starts) / 1440) - 2;
+    showSpan(Math.max(...ends) / 1440 - first + 4, first);
   };
 
   // ---- Édition ------------------------------------------------------------------
@@ -354,7 +425,6 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       const el = rightRef.current;
       const t = snap.tasks.find((x) => x.id === id);
       if (!el || !t?.start) return;
-      const px = PX_PER_DAY[zoom];
       const x1 = (parseLocal(t.start) / 1440 - fromDay) * px;
       const x2 = t.finish ? (parseLocal(t.finish) / 1440 - fromDay) * px : x1;
       const left = el.scrollLeft;
@@ -362,7 +432,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       if (x1 >= left + 8 && Math.min(x2, x1 + el.clientWidth - 120) <= right - 8) return;
       el.scrollTo({ left: Math.max(0, x1 - 80), behavior: "smooth" });
     },
-    [snap.tasks, zoom, fromDay],
+    [snap.tasks, px, fromDay],
   );
 
   const onCellClick = useCallback(
@@ -814,7 +884,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             <div className="w-px h-5 bg-line mx-1" />
             <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5">
               {(expert ? ZOOMS : (["day", "week", "month"] as Zoom[])).map((z) => (
-                <button key={z} className={cn("btn h-[calc(var(--h-btn)-6px)] px-2.5", zoom === z ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => setZoom(z)}>
+                <button key={z} className={cn("btn h-[calc(var(--h-btn)-6px)] px-2.5", zoom === z ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} onClick={() => zoomTo(PX_PER_DAY[z])}>
                   {ZOOM_LABEL[z]}
                 </button>
               ))}
@@ -935,7 +1005,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
           </button>
         </div>
       )}
-      <div ref={wrapRef} tabIndex={0} onKeyDown={onKeyDown} className="flex-1 min-h-0 flex outline-none bg-surface">
+      <div ref={wrapRef} tabIndex={0} onKeyDown={onKeyDown} className="flex-1 min-h-0 flex flex-col outline-none bg-surface">
+      <div className="flex-1 min-h-0 flex">
         <div className="min-w-0 h-full border-r border-line" style={{ width: withTimeline ? split : "100%" }}>
           <Grid
             rows={rows}
@@ -997,6 +1068,7 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
                 virtual={virtual}
                 totalHeight={totalHeight}
                 zoom={zoom}
+                px={px}
                 fromDay={fromDay}
                 toDay={toDay}
                 calendar={calendar}
@@ -1022,6 +1094,41 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             </div>
           </>
         )}
+      </div>
+      {withTimeline && (
+        <div className="no-print h-9 shrink-0 border-t border-line flex bg-surface">
+          <div className="shrink-0 flex items-center gap-1 px-2 border-r border-line overflow-hidden" style={{ width: split + 4 }}>
+            <span className="text-[11px] text-muted mr-1 whitespace-nowrap" title="Ctrl/⌘ + molette ou pincement du pavé tactile pour zoomer">
+              Afficher
+            </span>
+            {ZOOM_SPANS.map((z) => (
+              <button
+                key={z.label}
+                className={cn("btn h-6 px-2 text-[11.5px]", Math.abs(visibleDays - z.days) / z.days < 0.04 ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")}
+                onClick={() => showSpan(z.days)}
+                title={`Afficher ${z.title} dans la largeur de l'écran`}
+              >
+                {z.label}
+              </button>
+            ))}
+            <button className="btn h-6 px-2 text-[11.5px] text-fg-2 hover:bg-surface-2" onClick={fitProject} title="Afficher tout le projet">
+              Projet
+            </button>
+          </div>
+          <div className="flex-1 min-w-0">
+            <GanttNavigator
+              scrollRef={rightRef}
+              fromDay={fromDay}
+              toDay={toDay}
+              px={px}
+              tasks={snap.tasks}
+              locale={locale}
+              onView={(startDay, days) => zoomTo((rightRef.current?.clientWidth ?? 800) / days, 0, startDay)}
+              onVisibleDays={setVisibleDays}
+            />
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

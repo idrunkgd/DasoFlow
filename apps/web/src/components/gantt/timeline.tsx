@@ -8,7 +8,7 @@ import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
 import { hideTip, moveTip, showTip } from "./hover-tip";
 import { cn, formatDays, formatWall } from "@/lib/utils";
 import { HEADER_H, ROW_H } from "./grid";
-import { buildTicks, PX_PER_DAY, type Zoom } from "./scale";
+import { buildTicks, type Zoom } from "./scale";
 
 export interface TimelineOptions {
   critical: boolean;
@@ -32,6 +32,8 @@ export interface TimelineProps {
   virtual: { index: number; start: number }[];
   totalHeight: number;
   zoom: Zoom;
+  /** Pixels par jour (zoom continu). */
+  px: number;
   fromDay: number;
   toDay: number;
   calendar: WorkCalendar;
@@ -67,11 +69,11 @@ const DEP_TYPES: { v: DependencyDTO["type"]; label: string }[] = [
 const toMin = (w: string | null) => (w ? parseLocal(w) : null);
 
 export function Timeline(p: TimelineProps) {
-  const px = PX_PER_DAY[p.zoom];
+  const px = p.px;
   const width = (p.toDay - p.fromDay) * px;
   const origin = p.fromDay * 1440;
   const X = (m: number) => ((m - origin) / 1440) * px;
-  const ticks = useMemo(() => buildTicks(p.zoom, p.fromDay, p.toDay, p.locale), [p.zoom, p.fromDay, p.toDay, p.locale]);
+  const ticks = useMemo(() => buildTicks(p.zoom, p.fromDay, p.toDay, p.locale, px), [p.zoom, p.fromDay, p.toDay, p.locale, px]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const linkFrom = p.linkFrom;
