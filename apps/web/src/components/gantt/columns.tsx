@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLag } from "@dasoflow/engine";
 import { AlertTriangle, Diamond } from "lucide-react";
 import type { MessageKey } from "@/lib/i18n";
 import {
@@ -12,6 +13,7 @@ import {
   resourceText,
   successorText,
   TYPE_LABELS,
+  durationSettings,
 } from "@/lib/client/fields";
 import type { ProjectSnapshot, TaskDTO, TaskFields } from "@/lib/model";
 import type { Op } from "@/lib/ops";
@@ -42,6 +44,42 @@ export interface ColumnDef {
   commit?: (t: TaskDTO, v: string, ctx: ColumnCtx) => Op[] | string;
   /** Capacité requise ("track" pour le suivi, "plan" par défaut). */
   cap?: "track" | "plan";
+  /** Info-bulle affichée au survol de la cellule (null = aucune). */
+  tooltip?: (t: TaskDTO, ctx: ColumnCtx) => React.ReactNode | null;
+}
+
+const LINK_LABEL: Record<string, string> = { FS: "Fin → Début", SS: "Début → Début", FF: "Fin → Fin", SF: "Début → Fin" };
+
+/** Liste lisible des prédécesseurs (ou successeurs) d'une tâche, pour l'info-bulle. */
+function depTip(snap: ProjectSnapshot, taskId: string, dir: "pred" | "succ", locale: "fr" | "en"): React.ReactNode | null {
+  const byId = new Map(snap.tasks.map((t) => [t.id, t]));
+  const s = durationSettings(snap);
+  const deps = snap.dependencies
+    .filter((d) => (dir === "pred" ? d.successorId : d.predecessorId) === taskId)
+    .map((d) => ({ d, o: byId.get(dir === "pred" ? d.predecessorId : d.successorId) }))
+    .filter((x): x is { d: (typeof snap.dependencies)[number]; o: TaskDTO } => !!x.o)
+    .sort((a, b) => a.o.num - b.o.num);
+  if (!deps.length) return null;
+  return (
+    <div className="space-y-1">
+      <div className="text-[10.5px] font-semibold uppercase tracking-wide text-muted">{dir === "pred" ? "Prédécesseurs" : "Successeurs"}</div>
+      {deps.map(({ d, o }) => (
+        <div key={d.id} className="flex items-baseline gap-2">
+          <span className="tabular text-muted w-9 shrink-0 text-right">{o.num}</span>
+          <span className="min-w-0">
+            <span className="font-medium">{o.name || "Sans nom"}</span>
+            <span className="text-muted">
+              {" · "}
+              {LINK_LABEL[d.type] ?? d.type}
+              {d.lagMin !== 0 ? ` ${formatLag(d.lagMin, s, locale)}` : ""}
+              {o.finish && dir === "pred" ? ` · fin ${formatWall(o.finish, false, locale)}` : ""}
+              {o.start && dir === "succ" ? ` · début ${formatWall(o.start, false, locale)}` : ""}
+            </span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const leaf = (t: TaskDTO) => !t.isSummary;
@@ -227,12 +265,14 @@ export const COLUMNS: ColumnDef[] = [
       }
     },
     render: (t, { snap, locale }) => <span className="tabular text-fg-2">{predecessorText(snap, t.id, locale)}</span>,
+    tooltip: (t, { snap, locale }) => depTip(snap, t.id, "pred", locale),
   },
   {
     key: "successors",
     label: "col.successors",
     width: 100,
     render: (t, { snap, locale }) => <span className="tabular text-fg-2">{successorText(snap, t.id, locale)}</span>,
+    tooltip: (t, { snap, locale }) => depTip(snap, t.id, "succ", locale),
   },
   {
     key: "resources",

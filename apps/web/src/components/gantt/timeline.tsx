@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { describeDep } from "@/lib/deps";
 import type { DependencyDTO } from "@/lib/model";
 import type { ProjectSnapshot, TaskDTO } from "@/lib/model";
+import { hideTip, moveTip, showTip } from "./hover-tip";
 import { cn, formatDays, formatWall } from "@/lib/utils";
 import { HEADER_H, ROW_H } from "./grid";
 import { buildTicks, PX_PER_DAY, type Zoom } from "./scale";
@@ -139,6 +140,7 @@ export function Timeline(p: TimelineProps) {
   const startDrag = (t: TaskDTO, kind: Drag["kind"], e: React.PointerEvent) => {
     if (!p.canPlan || e.button !== 0 || p.linkMode) return;
     if (kind !== "link" && (t.isSummary || t.mode === "UNSCHEDULED")) return;
+    hideTip();
     e.stopPropagation();
     e.preventDefault();
     const rect = bodyRef.current!.getBoundingClientRect();
@@ -190,7 +192,7 @@ export function Timeline(p: TimelineProps) {
   const links = useMemo(() => {
     if (!p.options.links) return [];
     const [a, b] = visibleRange;
-    const out: { id: string; d: string; critical: boolean }[] = [];
+    const out: { id: string; d: string; critical: boolean; pred: TaskDTO; succ: TaskDTO; type: DependencyDTO["type"]; lagMin: number }[] = [];
     for (const dep of p.snap.dependencies) {
       const i = rowIndex.get(dep.predecessorId);
       const j = rowIndex.get(dep.successorId);
@@ -220,7 +222,7 @@ export function Timeline(p: TimelineProps) {
       } else {
         d = `M${x1},${y1} H${x1 - 8} V${mid} H${x2 + 8} V${y2} H${x2}`;
       }
-      out.push({ id: dep.id, d, critical: p.options.critical && pt.critical && st.critical });
+      out.push({ id: dep.id, d, critical: p.options.critical && pt.critical && st.critical, pred: pt, succ: st, type: dep.type, lagMin: dep.lagMin });
     }
     return out;
   }, [p.options.links, p.options.critical, p.snap.dependencies, p.rows, rowIndex, visibleRange, X]);
@@ -239,9 +241,28 @@ export function Timeline(p: TimelineProps) {
         return `${r?.name ?? "?"}${a.units !== 1 ? ` [${Math.round(a.units * 100)} %]` : ""}`;
       })
       .join(", ");
-    const tip = `${t.wbs} ${t.name}\n${formatWall(t.start, true, p.locale)} → ${formatWall(t.finish, true, p.locale)}\nDurée : ${formatDays(t.isSummary ? t.computedDurationMin : t.durationMin)}${
-      t.totalSlackMin !== null ? ` · Marge totale : ${formatDays(t.totalSlackMin)}` : ""
-    }${resources ? `\n${resources}` : ""}${t.conflicts.length ? `\n⚠ ${t.conflicts.join("\n⚠ ")}` : ""}`;
+    const tip = (
+      <div className="space-y-0.5">
+        <div className="font-semibold">{t.name || "Sans nom"}</div>
+        <div className="text-muted tabular">
+          ID {t.num} · WBS {t.wbs}
+          {pct > 0 ? ` · ${Math.round(pct)} %` : ""}
+        </div>
+        <div className="tabular">
+          {formatWall(t.start, true, p.locale)} → {formatWall(t.finish, true, p.locale)}
+        </div>
+        <div className="text-fg-2">
+          Durée : {formatDays(t.isSummary ? t.computedDurationMin : t.durationMin)}
+          {t.totalSlackMin !== null ? ` · Marge totale : ${formatDays(t.totalSlackMin)}` : ""}
+        </div>
+        {resources && <div className="text-fg-2">{resources}</div>}
+        {t.conflicts.map((c, i) => (
+          <div key={i} className="text-warning">
+            ⚠ {c}
+          </div>
+        ))}
+      </div>
+    );
     const base = p.baseline?.get(t.id);
     const bs = base ? toMin(base.start) : null;
     const bf = base ? toMin(base.finish) : null;
@@ -251,12 +272,22 @@ export function Timeline(p: TimelineProps) {
     const isLinkTarget = p.linkMode && hoverId === t.id && !isLinkSource;
     const common = {
       "data-bar-id": t.id,
-      title: p.linkMode ? undefined : tip,
       className: cn(p.linkMode && "cursor-crosshair"),
-      onClick: (e: React.MouseEvent) => (p.linkMode ? linkClick(t.id, e) : p.onSelect(t.id, e)),
+      onClick: (e: React.MouseEvent) => {
+        hideTip();
+        if (p.linkMode) linkClick(t.id, e);
+        else p.onSelect(t.id, e);
+      },
       onDoubleClick: () => !p.linkMode && p.onOpen(t.id),
-      onPointerEnter: () => p.linkMode && setHoverId(t.id),
-      onPointerLeave: () => p.linkMode && setHoverId((h) => (h === t.id ? null : h)),
+      onPointerEnter: (e: React.PointerEvent) => {
+        if (p.linkMode) setHoverId(t.id);
+        if (!drag) showTip(e, tip);
+      },
+      onPointerMove: (e: React.PointerEvent) => (drag ? hideTip() : moveTip(e)),
+      onPointerLeave: () => {
+        hideTip();
+        if (p.linkMode) setHoverId((h) => (h === t.id ? null : h));
+      },
     };
     const highlight = (isLinkSource || isLinkTarget) && (
       <rect
@@ -451,21 +482,42 @@ export function Timeline(p: TimelineProps) {
               return (
                 <g key={l.id} className="group/link">
                   <path d={l.d} fill="none" stroke={color} strokeWidth={sel ? 2 : 1} markerEnd={`url(#${sel ? "df-arrow-sel" : l.critical ? "df-arrow-crit" : "df-arrow"})`} className="group-hover/link:[stroke:var(--brand)]" />
-                  {p.canPlan && !p.linkMode && (
+                  {!p.linkMode && (
                     <path
                       d={l.d}
                       fill="none"
                       stroke="transparent"
                       strokeWidth={9}
-                      className="cursor-pointer"
+                      data-dep-hit={l.id}
+                      className={cn(p.canPlan && "cursor-pointer")}
+                      onPointerEnter={(e) =>
+                        showTip(
+                          e,
+                          <div className="space-y-0.5">
+                            <div>
+                              <span className="text-muted tabular">{l.pred.num}</span> <span className="font-medium">{l.pred.name}</span>
+                            </div>
+                            <div>
+                              → <span className="text-muted tabular">{l.succ.num}</span> <span className="font-medium">{l.succ.name}</span>
+                            </div>
+                            <div className="text-fg-2">
+                              {DEP_TYPES.find((x) => x.v === l.type)?.label ?? l.type}
+                              {l.lagMin !== 0 ? ` · décalage ${l.lagMin > 0 ? "+" : "−"}${formatDays(Math.abs(l.lagMin))}` : ""}
+                            </div>
+                            {p.canPlan && <div className="text-muted text-[11px]">Cliquer pour modifier ou supprimer ce lien</div>}
+                          </div>,
+                        )
+                      }
+                      onPointerMove={moveTip}
+                      onPointerLeave={hideTip}
                       onClick={(e) => {
+                        if (!p.canPlan) return;
                         e.stopPropagation();
+                        hideTip();
                         const pt = localPoint(e);
                         setDepMenu({ id: l.id, x: pt.x, y: pt.y });
                       }}
-                    >
-                      <title>Cliquer pour modifier ou supprimer ce lien</title>
-                    </path>
+                    />
                   )}
                 </g>
               );

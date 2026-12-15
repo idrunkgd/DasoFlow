@@ -36,6 +36,7 @@ import { COLUMN_BY_KEY, COLUMNS, DEFAULT_VISIBLE, type ColumnDef } from "./colum
 import { GHOST, Grid, HEADER_H, ROW_H, setGanttDensity, type ActiveCell } from "./grid";
 import { PX_PER_DAY, ZOOM_LABEL, ZOOMS, type Zoom } from "./scale";
 import { Timeline, type TimelineOptions } from "./timeline";
+import { HoverTipLayer } from "./hover-tip";
 
 interface ColumnPrefs {
   order: string[];
@@ -68,6 +69,31 @@ function isTyping(t: EventTarget | null) {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
 }
 
+/** Minuscules sans accents, découpé en mots (filtre Nom : tous les mots doivent apparaître). */
+function foldText(v: string) {
+  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Filtre ID : « 12 », « 12, 15 », « 40-60 », « >300 », « <20 ». */
+function parseNumFilter(v: string): ((n: number) => boolean) | null {
+  const parts = v.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const tests: ((n: number) => boolean)[] = [];
+  for (const p of parts) {
+    let m: RegExpExecArray | null;
+    if ((m = /^(\d+)\s*-\s*(\d+)$/.exec(p))) {
+      const a = Number(m[1]), b = Number(m[2]);
+      tests.push((n) => n >= Math.min(a, b) && n <= Math.max(a, b));
+    } else if ((m = /^([<>]=?)\s*(\d+)$/.exec(p))) {
+      const op = m[1], x = Number(m[2]);
+      tests.push((n) => (op === ">" ? n > x : op === ">=" ? n >= x : op === "<" ? n < x : n <= x));
+    } else if (/^\d+$/.test(p)) {
+      tests.push((n) => String(n).startsWith(p));
+    }
+  }
+  return tests.length ? (n) => tests.some((f) => f(n)) : () => false;
+}
+
 export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   const { locale, expert } = useUI();
   const snap = useProject((s) => s.snap)!;
@@ -83,6 +109,8 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   const [cols, setCols] = useState<ColumnPrefs>({ order: COLUMNS.map((c) => c.key), visible: DEFAULT_VISIBLE, widths: {} });
   const [zoom, setZoom] = useState<Zoom>("week");
   const [opts, setOpts] = useState<TimelineOptions>({ critical: true, slack: false, links: true, baseline: false });
+  /** Filtres saisis dans l'en-tête des colonnes ID et Nom. */
+  const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const [split, setSplit] = useState(620);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<ActiveCell | null>(null);
@@ -124,11 +152,17 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
     const byId = new Map(snap.tasks.map((t) => [t.id, t]));
+    const nameQ = foldText(colFilters.name ?? "").split(/\s+/).filter(Boolean);
+    const numQ = parseNumFilter(colFilters.num ?? "");
     let keep: Set<string> | null = null;
-    if (q || onlyCritical) {
+    if (q || onlyCritical || nameQ.length || numQ) {
       keep = new Set();
       for (const t of snap.tasks) {
-        const hit = (!q || t.name.toLowerCase().includes(q) || t.wbs.startsWith(q) || String(t.num) === q) && (!onlyCritical || t.critical);
+        const hit =
+          (!q || t.name.toLowerCase().includes(q) || t.wbs.startsWith(q) || String(t.num) === q) &&
+          (!onlyCritical || t.critical) &&
+          (!nameQ.length || nameQ.every((w) => foldText(t.name).includes(w))) &&
+          (!numQ || numQ(t.num));
         if (!hit) continue;
         let cur: TaskDTO | undefined = t;
         while (cur && !keep.has(cur.id)) {
@@ -147,9 +181,10 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       if (collapsed.has(t.id) && !keep) skipLevel = t.outlineLevel;
     }
     return out;
-  }, [snap.tasks, collapsed, filter, onlyCritical]);
+  }, [snap.tasks, collapsed, filter, onlyCritical, colFilters]);
 
-  const ghostEnabled = canPlan && !filter && !onlyCritical;
+  const colFiltered = Object.values(colFilters).some((v) => v.trim());
+  const ghostEnabled = canPlan && !filter && !onlyCritical && !colFiltered;
   const rowCount = rows.length + (ghostEnabled ? 1 : 0);
 
   const leftRef = useRef<HTMLDivElement>(null);
@@ -939,7 +974,10 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             scrollRef={leftRef}
             onScroll={syncFrom("left")}
             ghostEnabled={ghostEnabled}
+            filters={colFilters}
+            onFilter={(key, value) => setColFilters((f) => ({ ...f, [key]: value }))}
           />
+          <HoverTipLayer />
         </div>
         {withTimeline && (
           <>

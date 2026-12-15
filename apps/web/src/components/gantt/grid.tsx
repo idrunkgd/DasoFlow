@@ -1,11 +1,15 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import type { TaskDTO } from "@/lib/model";
 import { cn } from "@/lib/utils";
 import type { ColumnCtx, ColumnDef } from "./columns";
+import { hideTip, moveTip, showTip } from "./hover-tip";
+
+/** Colonnes dotées d'un champ de filtre dans l'en-tête. */
+export const FILTER_COLUMNS: Record<string, string> = { num: "ex. 12, 40-60", name: "Filtrer…" };
 
 /** Hauteur de ligne du Gantt, selon la taille d'affichage (liaison vivante : relue à chaque rendu). */
 export let ROW_H = 30;
@@ -43,6 +47,9 @@ export interface GridProps {
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
   ghostEnabled: boolean;
+  /** Filtres par colonne (saisis dans l'en-tête). */
+  filters: Record<string, string>;
+  onFilter: (key: string, value: string) => void;
 }
 
 function CellEditor({
@@ -186,8 +193,17 @@ export function Grid(p: GridProps) {
                 !editable && task && col.editor && "text-fg-2",
               )}
               style={{ width: col.width }}
-              onClick={(e) => p.onCellClick(cell, e)}
-              onDoubleClick={() => p.onCellDoubleClick(cell)}
+              onClick={(e) => {
+                hideTip();
+                p.onCellClick(cell, e);
+              }}
+              onDoubleClick={() => {
+                hideTip();
+                p.onCellDoubleClick(cell);
+              }}
+              onPointerEnter={col.tooltip && task ? (e) => !isEditing && showTip(e, col.tooltip!(task, p.ctx)) : undefined}
+              onPointerMove={col.tooltip && task ? moveTip : undefined}
+              onPointerLeave={col.tooltip && task ? hideTip : undefined}
             >
               {col.key === "name" && task && (
                 <span className="shrink-0 flex items-center" style={{ paddingLeft: (task.outlineLevel - 1) * 16 }}>
@@ -236,15 +252,20 @@ export function Grid(p: GridProps) {
       <div style={{ width: totalWidth }}>
         <div className="sticky top-0 z-20 flex bg-surface border-b border-line" style={{ height: HEADER_H }} role="row">
           <div className="w-7 shrink-0 border-r border-line" />
-          {p.columns.map((col) => (
+          {p.columns.map((col) => {
+            const filterable = col.key in FILTER_COLUMNS;
+            const drag = {
+              draggable: true,
+              onDragStart: (e: React.DragEvent) => {
+                setDragCol(col.key);
+                e.dataTransfer.effectAllowed = "move";
+              },
+            };
+            return (
             <div
               key={col.key}
               role="columnheader"
-              draggable
-              onDragStart={(e) => {
-                setDragCol(col.key);
-                e.dataTransfer.effectAllowed = "move";
-              }}
+              {...(filterable ? {} : drag)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragCol && dragCol !== col.key) p.onReorderColumn(dragCol, col.key);
@@ -255,17 +276,46 @@ export function Grid(p: GridProps) {
                 p.onHeaderMenu(col.key, e);
               }}
               className={cn(
-                "relative shrink-0 border-r border-line px-1.5 flex items-end pb-1.5 text-[11px] font-semibold text-muted select-none cursor-grab",
-                col.align === "right" && "justify-end",
+                "relative shrink-0 border-r border-line px-1.5 flex text-[11px] font-semibold text-muted select-none",
+                filterable ? "flex-col justify-end gap-0.5 pb-1" : "items-end pb-1.5 cursor-grab",
+                !filterable && col.align === "right" && "justify-end",
                 dragCol === col.key && "opacity-50",
               )}
               style={{ width: col.width }}
-              title={`${t(col.label)} — glisser pour réordonner, clic droit pour masquer`}
+              title={filterable ? undefined : `${t(col.label)} — glisser pour réordonner, clic droit pour masquer`}
             >
-              <span className="truncate">{t(col.label)}</span>
+              <span {...(filterable ? drag : {})} className={cn("truncate", filterable && "cursor-grab", filterable && col.align === "right" && "text-right")} title={filterable ? `${t(col.label)} — glisser pour réordonner, clic droit pour masquer` : undefined}>
+                {t(col.label)}
+              </span>
+              {filterable && (
+                <span className="relative block">
+                  <input
+                    className={cn(
+                      "w-full h-[18px] rounded border border-line bg-surface px-1 text-[11px] font-normal text-fg outline-none focus:border-[var(--brand)] placeholder:text-muted/70",
+                      p.filters[col.key] && "border-[var(--brand)] bg-[var(--selection)] pr-4",
+                      col.align === "right" && "text-right",
+                    )}
+                    value={p.filters[col.key] ?? ""}
+                    placeholder={FILTER_COLUMNS[col.key]}
+                    aria-label={`Filtrer la colonne ${t(col.label)}`}
+                    onChange={(e) => p.onFilter(col.key, e.target.value)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Escape") p.onFilter(col.key, "");
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                  {p.filters[col.key] && (
+                    <button className="absolute right-0.5 top-1/2 -translate-y-1/2 text-muted hover:text-fg" onClick={() => p.onFilter(col.key, "")} aria-label={`Effacer le filtre ${t(col.label)}`}>
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </span>
+              )}
               <span className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-[var(--brand)]/40" onPointerDown={(e) => startResize(col.key, col.width, e)} />
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="relative" style={{ height: p.totalHeight }}>
           {p.virtual.map((v) => renderRow(v.index < p.rows.length ? p.rows[v.index]! : null, v.index, v.start))}

@@ -33,7 +33,7 @@ test("liens au clic dans le Gantt, puis type et décalage (SS+5j, FS+5j)", async
   await expect(page.getByText(/Mode liaison/)).toHaveCount(0);
 
   // Clic sur la flèche : passage en Début → Début + 5 jours
-  const hit = page.locator("svg path").filter({ has: page.locator("title", { hasText: "Cliquer pour modifier" }) });
+  const hit = page.locator("svg path[data-dep-hit]");
   const box = (await hit.boundingBox())!;
   // Le tracé est fin : on cherche un point qui touche bien la zone cliquable de la flèche
   const pt = await page.evaluate(([bx, by, bw, bh]) => {
