@@ -362,10 +362,41 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
       }
       if (cell.col !== "__row") setActive(cell);
       else setActive({ row: cell.row, col: "name" });
+      // Panneau de modification ouvert : un simple clic sur une autre tâche l'affiche dans le panneau.
+      if (s.openTaskId && s.openTaskId !== cell.row && !e.shiftKey && !e.metaKey && !e.ctrlKey) s.openTask(cell.row);
       if (!fromBar && !e.shiftKey && !e.metaKey && !e.ctrlKey) revealBar(cell.row);
     },
     [rowIds, store, startEdit, linkMode, linkFrom, revealBar],
   );
+
+  /** Replier / déplier tout le projet à un niveau de la structure (Workpackage, Livrable, Tâche…). 0 = tout déplier. */
+  const summaryLevels = useMemo(() => {
+    const m = new Map<number, string[]>();
+    for (const t of snap.tasks) if (t.isSummary) m.set(t.outlineLevel, [...(m.get(t.outlineLevel) ?? []), t.id]);
+    return m;
+  }, [snap.tasks]);
+  const maxSummaryLevel = useMemo(() => Math.max(0, ...summaryLevels.keys()), [summaryLevels]);
+  const showLevel = useCallback(
+    (n: number) => setCollapsed(new Set(n === 0 ? [] : [...summaryLevels].filter(([lvl]) => lvl >= n).flatMap(([, ids]) => ids))),
+    [summaryLevels],
+  );
+  const currentLevel = useMemo(() => {
+    if (collapsed.size === 0) return 0;
+    for (let n = 1; n <= maxSummaryLevel; n++) {
+      const want = [...summaryLevels].filter(([lvl]) => lvl >= n).flatMap(([, ids]) => ids);
+      if (want.length === collapsed.size && want.every((id) => collapsed.has(id))) return n;
+    }
+    return -1;
+  }, [collapsed, summaryLevels, maxSummaryLevel]);
+  const levelNames = snap.project.structure?.levels ?? [];
+  const plural = (w: string) => (/[sx]$/i.test(w) ? w : `${w}s`);
+
+  // Le panneau de modification suit aussi la ligne active au clavier (flèches).
+  const activeRow = active?.row ?? null;
+  useEffect(() => {
+    const s = store.getState();
+    if (activeRow && activeRow !== GHOST && s.openTaskId && s.openTaskId !== activeRow && s.snap?.tasks.some((t) => t.id === activeRow)) s.openTask(activeRow);
+  }, [activeRow, store]);
 
   const toggle = useCallback((id: string) => {
     setCollapsed((c) => {
@@ -432,6 +463,15 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
     if (isTyping(e.target) || editing) return;
     const mod = e.metaKey || e.ctrlKey;
     const s = store.getState();
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (e.altKey && !mod && digit) {
+      const n = Number(digit[1]);
+      if (n <= maxSummaryLevel + 1) {
+        e.preventDefault();
+        showLevel(n === maxSummaryLevel + 1 ? 0 : n);
+        return;
+      }
+    }
     if (!active && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key) && rowIds.length) {
       e.preventDefault();
       setActive({ row: rowIds[0]!, col: "name" });
@@ -693,6 +733,35 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
           <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
           <input id="gantt-filter" className="input h-[var(--h-btn)] w-[190px] pl-8" placeholder="Filtrer (Ctrl+F)" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setFilter("")} />
         </div>
+        {maxSummaryLevel > 0 && (
+          <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5 ml-1 shrink-0" role="group" aria-label="Niveau d'affichage">
+            {Array.from({ length: maxSummaryLevel }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                className={`btn h-6 px-2 text-[11.5px] whitespace-nowrap ${currentLevel === n ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2"}`}
+                aria-pressed={currentLevel === n}
+                onClick={() => {
+                  showLevel(n);
+                  wrapRef.current?.focus();
+                }}
+                title={`Replier tout le projet au niveau ${plural(levelNames[n - 1] ?? `niveau ${n}`).toLowerCase()} (Alt+${n})`}
+              >
+                {plural(levelNames[n - 1] ?? `Niveau ${n}`)}
+              </button>
+            ))}
+            <button
+              className={`btn h-6 px-2 text-[11.5px] whitespace-nowrap ${currentLevel === 0 ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2"}`}
+              aria-pressed={currentLevel === 0}
+              onClick={() => {
+                showLevel(0);
+                wrapRef.current?.focus();
+              }}
+              title={`Tout déplier (Alt+${maxSummaryLevel + 1})`}
+            >
+              Tout
+            </button>
+          </div>
+        )}
         {expert && (
           <>
             <button className="btn-icon" data-active={onlyCriticalPref} onClick={() => setOnlyCritical((v) => !v)} title="Afficher uniquement les tâches critiques">
