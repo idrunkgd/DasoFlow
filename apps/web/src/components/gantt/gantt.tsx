@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import { exportGanttPdf, type PdfFormat } from "./gantt-pdf";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
-import { countDescendants, createSibling, deleteTasks, duplicate, indent, moveVertical, outdent } from "@/lib/client/commands";
+import { countDescendants, createSibling, deleteTasks, duplicate, indent, moveRows, moveVertical, outdent } from "@/lib/client/commands";
 import { orderAfter, orderBefore, useProject } from "@/lib/client/store";
 import { levelName, type TaskDTO } from "@/lib/model";
 import { newId, type Op } from "@/lib/ops";
@@ -976,6 +976,14 @@ export function Gantt({ withTimeline = true }: { withTimeline?: boolean }) {
             ghostEnabled={ghostEnabled}
             filters={colFilters}
             onFilter={(key, value) => setColFilters((f) => ({ ...f, [key]: value }))}
+            rowDragEnabled={ghostEnabled}
+            onMoveRows={(dragged, target, zone) => {
+              const ids = selection.has(dragged) ? [...selection] : [dragged];
+              const expanded = (childCount.get(target) ?? 0) > 0 && !collapsed.has(target);
+              const err = moveRows(ids, target, zone, expanded);
+              if (err) toast.error(err);
+              wrapRef.current?.focus();
+            }}
           />
           <HoverTipLayer />
         </div>

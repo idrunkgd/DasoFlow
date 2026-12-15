@@ -200,3 +200,53 @@ export function duplicatePurchases(ids: string[]) {
   }
   if (ops.length && st().dispatch(ops, { label: "Dupliquer l'achat" })) st().select(created, created[0]!);
 }
+
+export type DropZone = "before" | "after" | "inside";
+
+/**
+ * Glisser-déposer de lignes : déplace les tâches (avec toute leur descendance) avant / après la cible,
+ * ou dedans (dernier enfant). Une seule opération annulable. Renvoie un message d'erreur ou null.
+ */
+export function moveRows(ids: string[], targetId: string, zone: DropZone, targetExpanded: boolean): string | null {
+  const s = snap();
+  const target = task(targetId);
+  if (!target) return null;
+  // Ne garder que les racines de la sélection (un enfant suit déjà son parent), dans l'ordre d'affichage.
+  const sel = new Set(ids);
+  const isUnderSel = (id: string) => {
+    for (let p = task(id)?.parentId ?? null; p; p = task(p)?.parentId ?? null) if (sel.has(p)) return true;
+    return false;
+  };
+  const pos = new Map(s.tasks.map((t, i) => [t.id, i]));
+  const moving = ids.filter((id) => task(id) && !isUnderSel(id)).sort((a, b) => pos.get(a)! - pos.get(b)!);
+  if (!moving.length || sel.has(targetId)) return null;
+  for (const id of moving) if (subtreeIds(s, id).has(targetId)) return "Impossible de déplacer une tâche dans sa propre descendance";
+
+  let parentId: string | null;
+  let beforeId: string | null; // insérer avant ce frère (null = à la fin)
+  const sibs = (p: string | null) => siblings(p).filter((x) => !moving.includes(x.id));
+  if (zone === "inside" || (zone === "after" && targetExpanded)) {
+    parentId = target.id;
+    beforeId = zone === "inside" ? null : (sibs(target.id)[0]?.id ?? null);
+  } else {
+    parentId = target.parentId;
+    const list = sibs(parentId);
+    const i = list.findIndex((x) => x.id === target.id);
+    beforeId = zone === "before" ? target.id : (list[i + 1]?.id ?? null);
+  }
+  const list = sibs(parentId);
+  const bi = beforeId ? list.findIndex((x) => x.id === beforeId) : list.length;
+  const lo = bi > 0 ? list[bi - 1]!.order : (list[0]?.order ?? 1) - 1;
+  const hi = bi < list.length ? list[bi]!.order : lo + moving.length + 1;
+  const step = (hi - lo) / (moving.length + 1);
+  const ops: Op[] = [];
+  moving.forEach((id, k) => {
+    const t = task(id)!;
+    const order = lo + step * (k + 1);
+    if (t.parentId === parentId && t.order === order) return;
+    ops.push({ op: "task.move", id, parentId, order });
+  });
+  if (!ops.length) return null;
+  st().dispatch(ops, { label: moving.length > 1 ? `Déplacer ${moving.length} lignes` : "Déplacer la ligne" });
+  return null;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUI } from "@/components/providers";
 import type { TaskDTO } from "@/lib/model";
@@ -50,6 +50,9 @@ export interface GridProps {
   /** Filtres par colonne (saisis dans l'en-tête). */
   filters: Record<string, string>;
   onFilter: (key: string, value: string) => void;
+  /** Glisser-déposer des lignes (désactivé si filtre actif ou droits insuffisants). */
+  rowDragEnabled: boolean;
+  onMoveRows: (draggedId: string, targetId: string, zone: "before" | "after" | "inside") => void;
 }
 
 function CellEditor({
@@ -138,6 +141,19 @@ function CellEditor({
 export function Grid(p: GridProps) {
   const { t } = useUI();
   const [dragCol, setDragCol] = useState<string | null>(null);
+  const dragRow = useRef<string | null>(null);
+  const [drop, setDrop] = useState<{ id: string; zone: "before" | "after" | "inside" } | null>(null);
+  const zoneOf = (task: TaskDTO, e: React.DragEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const y = (e.clientY - r.top) / r.height;
+    const summary = (p.childCount.get(task.id) ?? 0) > 0;
+    if (summary) return y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
+    return y < 0.5 ? "before" : "after";
+  };
+  const endRowDrag = () => {
+    dragRow.current = null;
+    setDrop(null);
+  };
   const totalWidth = 28 + p.columns.reduce((s, c) => s + c.width, 0);
 
   const startResize = (key: string, startW: number, e: React.PointerEvent) => {
@@ -162,19 +178,71 @@ export function Grid(p: GridProps) {
         role="row"
         aria-rowindex={index + 2}
         aria-selected={!!selected}
+        data-row-id={task ? rowId : undefined}
         className={cn(
-          "absolute left-0 flex border-b border-line/70",
+          "group/row absolute left-0 flex border-b border-line/70",
           selected ? "bg-[var(--selection)]" : index % 2 === 1 && "bg-[var(--row-alt)]",
           task?.isSummary && "font-medium",
+          drop?.id === rowId && drop.zone === "inside" && "outline outline-2 -outline-offset-2 outline-[var(--brand)] bg-[var(--selection)]",
         )}
         style={{ top, height: ROW_H, width: totalWidth }}
+        onDragOver={
+          task
+            ? (e) => {
+                if (!dragRow.current) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const zone = zoneOf(task, e);
+                setDrop((d) => (d?.id === task.id && d.zone === zone ? d : { id: task.id, zone }));
+              }
+            : undefined
+        }
+        onDrop={
+          task
+            ? (e) => {
+                const from = dragRow.current;
+                if (!from) return;
+                e.preventDefault();
+                const zone = zoneOf(task, e);
+                endRowDrag();
+                if (from !== task.id) p.onMoveRows(from, task.id, zone);
+              }
+            : undefined
+        }
       >
+        {drop?.id === rowId && drop.zone !== "inside" && (
+          <div className="pointer-events-none absolute left-0 right-0 z-30 h-0.5 bg-[var(--brand)]" style={{ [drop.zone === "before" ? "top" : "bottom"]: -1, marginLeft: 28 + (task ? (task.outlineLevel - 1) * 16 : 0) }}>
+            <span className="absolute -left-1 -top-[3px] size-2 rounded-full bg-[var(--brand)]" />
+          </div>
+        )}
         <div
-          className="w-7 shrink-0 border-r border-line/70 grid place-items-center text-[10px] text-muted cursor-default select-none hover:bg-surface-2"
+          className={cn(
+            "w-7 shrink-0 border-r border-line/70 grid place-items-center text-[10px] text-muted select-none hover:bg-surface-2",
+            task && p.rowDragEnabled ? "cursor-grab active:cursor-grabbing" : "cursor-default",
+          )}
+          draggable={!!task && p.rowDragEnabled}
+          onDragStart={(e) => {
+            if (!task) return;
+            hideTip();
+            dragRow.current = task.id;
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", task.name);
+            const rowEl = e.currentTarget.parentElement;
+            if (rowEl) e.dataTransfer.setDragImage(rowEl, 14, ROW_H / 2);
+          }}
+          onDragEnd={endRowDrag}
           onClick={(e) => task && p.onCellClick({ row: rowId, col: "__row" }, e)}
-          title={task ? "Sélectionner la ligne" : undefined}
+          title={task ? (p.rowDragEnabled ? "Cliquer pour sélectionner la ligne, glisser pour la déplacer" : "Sélectionner la ligne") : undefined}
+          aria-label={task && p.rowDragEnabled ? `Déplacer ${task.name}` : undefined}
         >
-          {task ? (task.critical && p.ctx.expert ? <span className="size-1.5 rounded-full bg-[var(--bar-critical)]" /> : "") : <Plus className="size-3" />}
+          {task ? (
+            <>
+              {p.rowDragEnabled && <GripVertical className="size-3.5 hidden group-hover/row:block" />}
+              {task.critical && p.ctx.expert ? <span className={cn("size-1.5 rounded-full bg-[var(--bar-critical)]", p.rowDragEnabled && "group-hover/row:hidden")} /> : ""}
+            </>
+          ) : (
+            <Plus className="size-3" />
+          )}
         </div>
         {p.columns.map((col) => {
           const cell = { row: rowId, col: col.key };
@@ -248,7 +316,21 @@ export function Grid(p: GridProps) {
   };
 
   return (
-    <div ref={p.scrollRef} onScroll={p.onScroll} className="h-full overflow-auto scroll-thin [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="grid" aria-label="Tableau des tâches">
+    <div
+      ref={p.scrollRef}
+      onScroll={p.onScroll}
+      onDragOver={(e) => {
+        if (!dragRow.current) return;
+        const el = p.scrollRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        if (e.clientY < r.top + HEADER_H + 24) el.scrollTop -= 12;
+        else if (e.clientY > r.bottom - 24) el.scrollTop += 12;
+      }}
+      onDragLeave={(e) => {
+        if (dragRow.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null);
+      }}
+      className="h-full overflow-auto scroll-thin [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="grid" aria-label="Tableau des tâches">
       <div style={{ width: totalWidth }}>
         <div className="sticky top-0 z-20 flex bg-surface border-b border-line" style={{ height: HEADER_H }} role="row">
           <div className="w-7 shrink-0 border-r border-line" />
