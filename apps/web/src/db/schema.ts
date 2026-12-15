@@ -145,6 +145,9 @@ export const projects = pgTable(
     /** Noms des niveaux du WBS et niveau des « tâches » (cartes du Kanban). Nul = valeurs par défaut. */
     structure: jsonb("structure").$type<{ levels: string[]; taskLevel: number } | null>(),
     currency: text("currency").notNull().default("EUR"),
+    /** Image de couverture (carte dans la liste des projets) : type MIME, nul = pas d'image ; version pour le cache. */
+    coverMime: text("cover_mime"),
+    coverVersion: integer("cover_version").notNull().default(0),
     archived: boolean("archived").notNull().default(false),
     isTemplate: boolean("is_template").notNull().default(false),
     /** Prochain numéro immuable de tâche. */

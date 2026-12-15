@@ -4,6 +4,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   AlertTriangle,
   AlignLeft,
+  FileText,
   CheckCircle2,
   Download,
   Filter,
@@ -256,6 +257,29 @@ export function OpenPoints() {
       response: "",
     });
 
+  const exportPdf = async () => {
+    const { exportOpenPointsPdf } = await import("./open-points-pdf");
+    const scope = [
+      type && OP_TYPES[type].label,
+      status === "active" ? "points actifs" : status === "done" ? "clôturés / annulés" : "",
+      owner && (owner === "none" ? "sans responsable" : owner.startsWith("name:") ? `responsable ${freeOwners.find(([k]) => `name:${k}` === owner)?.[1] ?? ""}` : `responsable ${resById.get(owner)?.name ?? ""}`),
+      onlyLate && "en retard",
+      q.trim() && `recherche « ${q.trim()} »`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    await exportOpenPointsPdf({
+      project: { code: snap.project.code, name: snap.project.name, clientName: snap.project.clientName ?? null },
+      points: shown,
+      ownerName: (p) => ownerLabel(p, resById),
+      taskLabel: (p) => {
+        const t = p.taskId ? taskById.get(p.taskId) : undefined;
+        return t ? `${t.wbs} ${t.name}` : "";
+      },
+      scope,
+    });
+  };
+
   const nextNum = Math.max(0, ...points.map((p) => p.num)) + 1;
 
   return (
@@ -301,6 +325,9 @@ export function OpenPoints() {
                 >
                   <Download className="size-3.5" /> Excel
                 </a>
+                <button className="btn-outline" onClick={() => void exportPdf()} title="Exporter en PDF les points affichés (filtres appliqués)">
+                  <FileText className="size-3.5" /> PDF
+                </button>
                 {canTrack && (
                   <button className="btn-primary" onClick={newPoint}>
                     <Plus className="size-3.5" /> Nouveau point

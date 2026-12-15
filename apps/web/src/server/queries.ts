@@ -23,6 +23,8 @@ export interface ProjectListItem {
   lateCount: number;
   criticalCount: number;
   budget: number | null;
+  /** Version de l'image de couverture, nul si aucune image. */
+  coverVersion: number | null;
 }
 
 /** Projets visibles par l'utilisateur (isolation des clients externes incluse). */
@@ -49,6 +51,8 @@ export async function listProjects(user: SessionUser, opts: { includeArchived?: 
       isTemplate: p.isTemplate,
       startDate: p.startDate,
       budget: p.budget,
+      coverMime: p.coverMime,
+      coverVersion: p.coverVersion,
       favorite: sql<boolean>`exists(select 1 from project_favorites f where f.project_id = ${p.id} and f.user_id = ${user.id})`,
       finishDate: sql<string | null>`(select max(t.finish)::text from tasks t where t.project_id = ${p.id})`,
       taskCount: sql<number>`(select count(*)::int from tasks t where t.project_id = ${p.id} and not exists (select 1 from tasks c where c.parent_id = t.id))`,
@@ -61,8 +65,9 @@ export async function listProjects(user: SessionUser, opts: { includeArchived?: 
     .leftJoin(schema.users, eq(schema.users.id, p.managerId))
     .where(and(...conds))
     .orderBy(p.code);
-  return rows.map((r) => ({
+  return rows.map(({ coverMime, coverVersion, ...r }) => ({
     ...r,
+    coverVersion: coverMime ? coverVersion : null,
     startDate: fromDbWall(r.startDate),
     finishDate: fromDbWall(r.finishDate),
     budget: r.budget === null ? null : Number(r.budget),

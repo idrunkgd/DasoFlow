@@ -1,10 +1,10 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Archive, FolderPlus, Layers, Search, Star } from "lucide-react";
+import { AlertTriangle, Archive, CalendarDays, FolderPlus, ImagePlus, LayoutGrid, Layers, List, Search, Star, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/components/providers";
 import type { ProjectListItem } from "@/server/queries";
@@ -29,6 +29,20 @@ export function ProjectsBrowser({ initial, canCreate }: { initial: ProjectListIt
   const [archived, setArchived] = useState(false);
   const [onlyFav, setOnlyFav] = useState(false);
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"cards" | "list">("cards");
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("df_projects_view");
+      if (v === "list" || v === "cards") setView(v);
+    } catch {}
+  }, []);
+  const pickView = (v: "cards" | "list") => {
+    setView(v);
+    try {
+      localStorage.setItem("df_projects_view", v);
+    } catch {}
+  };
+  const setCover = (id: string, coverVersion: number | null) => setProjects((ps) => ps.map((p) => (p.id === id ? { ...p, coverVersion } : p)));
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -75,12 +89,39 @@ export function ProjectsBrowser({ initial, canCreate }: { initial: ProjectListIt
         <button className="btn-ghost" onClick={() => setArchived((a) => !a)}>
           <Archive className={cn("size-3.5", archived && "text-brand")} /> {archived ? "Archivés" : "Archives"}
         </button>
+        <div className="flex items-center rounded-[var(--radius)] border border-line p-0.5 gap-0.5 ml-auto" role="group" aria-label="Affichage">
+          <button className={cn("btn h-6 px-2 text-[11.5px]", view === "cards" ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} aria-pressed={view === "cards"} onClick={() => pickView("cards")} title="Cartes">
+            <LayoutGrid className="size-3.5" /> Cartes
+          </button>
+          <button className={cn("btn h-6 px-2 text-[11.5px]", view === "list" ? "bg-brand-soft text-brand" : "text-fg-2 hover:bg-surface-2")} aria-pressed={view === "list"} onClick={() => pickView("list")} title="Liste">
+            <List className="size-3.5" /> Liste
+          </button>
+        </div>
         {canCreate && (
-          <button className="btn-primary ml-auto" onClick={() => setOpen(true)}>
+          <button className="btn-primary" onClick={() => setOpen(true)}>
             <FolderPlus className="size-3.5" /> Nouveau projet
           </button>
         )}
       </header>
+      {view === "cards" ? (
+        <div className="flex-1 overflow-auto scroll-thin p-5 bg-surface-2/40">
+          {groups.map(([g, list]) => (
+            <section key={g || "all"} className="mb-6 last:mb-0">
+              {g && (
+                <h2 className="font-semibold text-[13px] mb-3">
+                  {g} <span className="text-muted font-normal">· {list.length}</span>
+                </h2>
+              )}
+              <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(270px,1fr))]">
+                {list.map((p) => (
+                  <ProjectCard key={p.id} p={p} locale={locale} canEdit={canCreate} onFav={toggleFav} onOpen={(id) => router.push(`/projects/${id}/overview`)} onCover={setCover} />
+                ))}
+              </div>
+            </section>
+          ))}
+          {shown.length === 0 && <p className="text-center text-muted py-16">Aucun projet{q ? " ne correspond à la recherche" : ""}.</p>}
+        </div>
+      ) : (
       <div className="flex-1 overflow-auto scroll-thin">
         <table className="w-full text-[12.5px] border-separate border-spacing-0">
           <thead className="sticky top-0 bg-surface z-10">
@@ -100,8 +141,173 @@ export function ProjectsBrowser({ initial, canCreate }: { initial: ProjectListIt
         </table>
         {shown.length === 0 && <p className="text-center text-muted py-16">Aucun projet{q ? " ne correspond à la recherche" : ""}.</p>}
       </div>
+      )}
       <CreateProjectDialog open={open} onOpenChange={setOpen} onCreated={(id) => router.push(`/projects/${id}/mindmap`)} />
     </div>
+  );
+}
+
+/** Carte projet : image de couverture importée (ou dégradé de la couleur du projet), statut, avancement, échéances. */
+function ProjectCard({
+  p,
+  locale,
+  canEdit,
+  onFav,
+  onOpen,
+  onCover,
+}: {
+  p: ProjectListItem;
+  locale: "fr" | "en";
+  canEdit: boolean;
+  onFav: (id: string) => void;
+  onOpen: (id: string) => void;
+  onCover: (id: string, v: number | null) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) return toast.error("Choisissez une image (PNG, JPEG, WebP…)");
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", f);
+    const r = await fetch(`/api/projects/${p.id}/cover`, { method: "POST", body: fd });
+    setBusy(false);
+    const d = (await r.json().catch(() => ({}))) as { coverVersion?: number; error?: string };
+    if (!r.ok) return toast.error(d.error ?? "Import impossible");
+    onCover(p.id, d.coverVersion ?? 1);
+  };
+  const remove = async () => {
+    const r = await fetch(`/api/projects/${p.id}/cover`, { method: "DELETE" });
+    if (r.ok) onCover(p.id, null);
+  };
+  const initials =
+    p.name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^A-Za-z0-9]+/)
+      .filter((w) => w.length > 2 || /^[A-Z0-9]+$/.test(w))
+      .slice(0, 3)
+      .map((w) => w[0]!.toUpperCase())
+      .join("") || p.code.slice(0, 3).toUpperCase();
+  return (
+    <article
+      data-project-card={p.code}
+      className={cn(
+        "group panel overflow-hidden cursor-pointer flex flex-col transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-pop)]",
+        drag && "ring-2 ring-[var(--brand)]",
+      )}
+      onClick={() => onOpen(p.id)}
+      onDragOver={(e) => {
+        if (!canEdit || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDrag(true);
+      }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        setDrag(false);
+        void upload(e.dataTransfer.files[0]);
+      }}
+    >
+      <div className="relative h-[140px] shrink-0 overflow-hidden" style={{ background: `linear-gradient(135deg, ${p.color} 0%, color-mix(in srgb, ${p.color} 55%, #0b0b2a) 100%)` }}>
+        {p.coverVersion !== null ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/api/projects/${p.id}/cover?v=${p.coverVersion}`} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+        ) : (
+          <span className="absolute inset-0 grid place-items-center text-white/85 font-semibold text-[34px] tracking-wider select-none">{initials}</span>
+        )}
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent" />
+        <span className="absolute left-2.5 top-2.5 chip bg-white/90 text-[#202037] text-[10.5px] font-medium shadow-sm">{STATUS_LABEL[p.status]}</span>
+        <button
+          className="absolute right-2 top-2 size-7 grid place-items-center rounded-full bg-white/90 shadow-sm hover:bg-white"
+          aria-label={p.favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onFav(p.id);
+          }}
+        >
+          <Star className={cn("size-3.5", p.favorite ? "text-warning fill-warning" : "text-[#6b6b80]")} />
+        </button>
+        <span className="absolute left-3 bottom-2 font-mono text-[11px] text-white/95 drop-shadow">{p.code}</span>
+        {canEdit && (
+          <div className="absolute right-2 bottom-2 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <button
+              className="h-7 px-2 rounded-[var(--radius)] bg-white/90 hover:bg-white text-[11px] font-medium text-[#202037] flex items-center gap-1 shadow-sm"
+              disabled={busy}
+              onClick={(e) => {
+                e.stopPropagation();
+                input.current?.click();
+              }}
+              title="Importer une image (ou glisser-déposer une image sur la carte)"
+            >
+              <ImagePlus className="size-3.5" /> {p.coverVersion !== null ? "Changer" : "Image"}
+            </button>
+            {p.coverVersion !== null && (
+              <button
+                className="size-7 grid place-items-center rounded-[var(--radius)] bg-white/90 hover:bg-white text-[#202037] shadow-sm"
+                aria-label="Retirer l'image"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void remove();
+                }}
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
+            <input
+              ref={input}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+              className="hidden"
+              aria-label={`Image du projet ${p.code}`}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                void upload(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        )}
+      </div>
+      <div className="p-3.5 flex-1 flex flex-col gap-2">
+        <div>
+          <h3 className="font-semibold text-[14px] leading-snug line-clamp-2">
+            <Link href={`/projects/${p.id}/overview`} onClick={(e) => e.stopPropagation()}>
+              {p.name}
+            </Link>
+          </h3>
+          <p className="text-[11.5px] text-muted truncate">{[p.clientName, p.managerName].filter(Boolean).join(" · ") || "\u00a0"}</p>
+        </div>
+        <div className="flex items-center gap-2 mt-auto">
+          <ProgressBar value={p.progress} className="flex-1" />
+          <span className="tabular text-[11px] text-fg-2 w-9 text-right">{p.progress} %</span>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-muted">
+          <CalendarDays className="size-3.5 shrink-0" />
+          <span className="tabular">
+            {formatWall(p.startDate, false, locale)} → {formatWall(p.finishDate, false, locale) || "—"}
+          </span>
+          <span className="ml-auto flex items-center gap-2">
+            <span title="Tâches">{p.taskCount} {p.taskCount > 1 ? "tâches" : "tâche"}</span>
+            {p.criticalCount > 0 && (
+              <span className="flex items-center gap-0.5 text-danger" title="Tâches critiques">
+                <Zap className="size-3" />
+                {p.criticalCount}
+              </span>
+            )}
+            {p.lateCount > 0 && (
+              <span className="flex items-center gap-0.5 text-warning" title="Tâches en retard">
+                <AlertTriangle className="size-3" />
+                {p.lateCount}
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+    </article>
   );
 }
 

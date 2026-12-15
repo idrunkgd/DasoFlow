@@ -68,6 +68,11 @@ test("Points ouverts : onglet, création, clôture avec réponse, filtres et exp
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Excel" }).click()]);
   expect(dl.suggestedFilename()).toMatch(/points-ouverts.*\.xlsx$/);
 
+  // Export PDF (points affichés)
+  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "PDF" }).click()]);
+  expect(pdf.suggestedFilename()).toMatch(/points-ouverts.*\.pdf$/);
+  await pdf.saveAs("e2e/screens/points-ouverts.pdf");
+
   // Persistant après rechargement
   await page.reload();
   await expect(page.locator('[data-point-row="PO-002"]')).toBeVisible();
