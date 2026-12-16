@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarDays, Download, Pencil, Plus, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, Download, FileText, Pencil, Plus, Search, ShoppingCart, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CommitInput } from "@/components/project/task-panel";
@@ -99,6 +99,35 @@ export function Purchases() {
     return [...m.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amount - a.amount);
   }, [snap.purchases, taskById]);
 
+  const exportPdf = async () => {
+    const { exportPurchasesPdf } = await import("./purchases-pdf");
+    const lotLabel = lotFilter === "__project" ? "Projet (non affecté)" : lots.find((l) => l.id === lotFilter);
+    const [yy, mm] = (monthFilter ?? "").split("-");
+    const scope = [
+      statusFilter && `statut ${PURCHASE_STATUS.find((x) => x.v === statusFilter)?.label.toLowerCase()}`,
+      lotFilter && `lot ${typeof lotLabel === "string" ? lotLabel : lotLabel ? `${lotLabel.wbs} ${lotLabel.name}` : ""}`,
+      monthFilter && `sorties en ${new Date(Number(yy), Number(mm) - 1, 1).toLocaleDateString("fr-BE", { month: "long", year: "numeric" })}`,
+      q.trim() && `recherche « ${q.trim()} »`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    try {
+      await exportPurchasesPdf({
+        project: { code: snap.project.code, name: snap.project.name, clientName: snap.project.clientName ?? null, currency: cur },
+        purchases: rows,
+        summary,
+        byLot,
+        taskLabel: (p) => {
+          const t = p.taskId ? taskById.get(p.taskId) : undefined;
+          return t ? `${t.wbs} ${t.name}` : "";
+        },
+        scope,
+      });
+    } catch {
+      toast.error("Export PDF impossible");
+    }
+  };
+
   const update = (id: string, patch: Partial<PurchaseDTO>) => dispatch([{ op: "purchase.update", id, patch }], { label: "Modifier l'achat" });
   const open = (id: string) => {
     const s = useProject.getState();
@@ -125,6 +154,9 @@ export function Purchases() {
             {snap.purchases.length} achat{snap.purchases.length > 1 ? "s" : ""} · montants HT · ajoutez-en depuis le Mind Map avec <span className="kbd">Alt+A</span>
           </span>
           <div className="ml-auto flex items-center gap-1.5">
+            <button className="btn-outline" onClick={() => void exportPdf()} title="Exporter en PDF : budget, graphiques et achats affichés (filtres appliqués)">
+              <FileText className="size-3.5" /> PDF
+            </button>
             <a className="btn-outline" href={`/api/projects/${snap.project.id}/export?format=purchases-xlsx`} download>
               <Download className="size-3.5" /> Excel
             </a>
